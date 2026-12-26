@@ -147,7 +147,7 @@ export function renderSection(section: Section, filtering: boolean): string {
           fields(keys, filtering))).join('')
     case 'launcher':
       return renderAppearanceSection() +
-        group('Behavior', fields(['autoMinimize', 'autoRuntimes']) + renderLauncherRows() + renderSubviewLink('version')) +
+        group('Behavior', fields(['autoMinimize', 'autoRuntimes', 'discordRpc']) + renderLauncherRows() + renderSubviewLink('version')) +
         group('Folders', gameTabPathKeys.map(renderPathSettingRow).join('')) +
         (state.boot?.platform?.runnerChoices.length ? renderPins() : '')
     case 'version':

@@ -466,14 +466,21 @@ pub(crate) fn open(dir: PathBuf) {
     let Some(store) = STORE.get() else { return };
     let started = std::thread::Builder::new()
         .name("dstorage store".into())
-        .spawn(move || match load(store, &dir) {
-            Ok(files) => {
-                store.state.store(READY, Release);
-                write(store, files);
-            }
-            Err(error) => {
-                store.fail_startup();
-                tracing::warn!(dir = %dir.display(), %error, "dstorage store: cannot be opened; nothing is stored or served");
+        .spawn(move || {
+            let _policy = if larp_core::thread_policy::soft_background_enabled() {
+                Some(larp_core::thread_policy::apply_background_thread("dstorage store"))
+            } else {
+                None
+            };
+            match load(store, &dir) {
+                Ok(files) => {
+                    store.state.store(READY, Release);
+                    write(store, files);
+                }
+                Err(error) => {
+                    store.fail_startup();
+                    tracing::warn!(dir = %dir.display(), %error, "dstorage store: cannot be opened; nothing is stored or served");
+                }
             }
         });
     if started.is_err() {

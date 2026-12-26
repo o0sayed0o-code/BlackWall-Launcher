@@ -17,6 +17,8 @@ Black Wall is an independent rebranded distribution derived from the open-source
 | D3D12 Memory Allocator (AMD) | MIT | `crates/larp-gpu/d3d12ma/LICENSE.txt`, `NOTICES.txt` |
 | VI-Ultrawide (by outcome) | See credits | `crates/larp-ultrawide/CREDITS.txt` |
 | DualSense PS5 Parity (by Chris346logo) | GPL-3.0-or-later | `crates/larp-game/` |
+| Selected GPU, crash-guard & CPU-policy modules adapted from `recompdev/tequila` (`v0.7.1`) and `larp-more-better` | GPL-3.0-or-later | `crates/larp-core/`, `crates/larp-gpu/`, `crates/larp-hle/`, `apps/larp/src/hooks/node_lock.rs` |
+| PadLights third-party controller RGB lighting (adapted from `WaterFB/PadLights` via `recompdev/tequila`) | GPL-3.0-or-later | `crates/larp-hle/src/modules/gameinput/padlights.rs` |
 | NVIDIA Image Scaling (NIS) | MIT | `shaders/` / `crates/larp-gpu/` |
 | Microsoft mimalloc | MIT | Workspace dependency |
 | fast-bcpack | MIT OR Apache-2.0 | Workspace dependency |

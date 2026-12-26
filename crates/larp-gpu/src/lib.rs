@@ -55,11 +55,14 @@ mod shows;
 #[cfg(feature = "diagnostics")]
 pub mod tableslots;
 pub mod bvh;
+mod cardawake;
 pub mod dlss;
 pub mod dlssfg;
 pub mod framewarp;
+pub(crate) mod hudless;
 pub mod rr;
 pub mod rrraw;
+pub mod slfg;
 pub(crate) mod mip_bias;
 pub mod ffx;
 pub mod fsr;

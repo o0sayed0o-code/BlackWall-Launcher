@@ -56,6 +56,7 @@ export interface LaunchOptions {
   hidePipelineBanner: boolean
   autoMinimize: boolean
   autoRuntimes: boolean
+  discordRpc: boolean
   gameLanguage: string
   ultrawide: boolean
   disableNativeMods: boolean
@@ -63,6 +64,8 @@ export interface LaunchOptions {
   allowTearing: boolean
   vsync: boolean
   asyncCompute: boolean
+  deferLists: string
+  preludeUploads: string
   steadierSound: boolean
   weatherFix: boolean
   rainFix: boolean
@@ -72,6 +75,7 @@ export interface LaunchOptions {
   dsTriggers: boolean
   dsTriggerStrength: string
   dsLightbar: string
+  controllerLed: string
   dsHaptics: boolean
   dstorageCacheGb: number | null
   useMfgUnlocker: boolean

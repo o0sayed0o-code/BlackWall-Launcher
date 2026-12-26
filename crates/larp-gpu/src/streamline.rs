@@ -488,6 +488,11 @@ pub(crate) fn dlss_fg_unlocker_active() -> bool {
     mfg_unlocker_resident() || DLSS_INT8_FG_LOADED.load(Relaxed)
 }
 
+/// Whether the DLSS INT8 FG proxy (`dlssg_sm86.dll`) is loaded.
+pub(crate) fn dlss_int8_fg_loaded() -> bool {
+    DLSS_INT8_FG_LOADED.load(Relaxed)
+}
+
 fn unlocker_multiplier(resident: bool, most: Option<&str>) -> bool {
     resident && most.map(str::trim) != Some("1")
 }

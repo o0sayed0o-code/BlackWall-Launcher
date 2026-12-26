@@ -426,6 +426,23 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                             None => ffx::Resource::NONE,
                         };
                     }
+                    // Clean non-finite colour and motion vector texels before FSR.
+                    if let [Some(color), _, Some(vectors), ..] = host {
+                        let cleaned = crate::dlss::cleaned_inputs(
+                            list,
+                            state,
+                            ctx_flags,
+                            color,
+                            vectors,
+                            title.render,
+                            title.upscale,
+                        );
+                        for (slot, copy) in [0, 2].into_iter().zip(&cleaned) {
+                            if let Some(copy) = copy {
+                                d.resources[slot] = ffx::resource(copy, ffx::STATE_COMPUTE_READ);
+                            }
+                        }
+                    }
                     let output = d.resources[OUTPUT].resource;
                     let hdr = ctx_flags & HIGH_DYNAMIC_RANGE != 0;
                     let mode = crate::sharpen::mode();

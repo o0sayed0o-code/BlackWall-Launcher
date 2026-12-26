@@ -27,6 +27,7 @@ pub fn fence_wait(blake3_hex: &str, base: usize) {
     // The title's recursive locks also wait when GPU fence detours are off.
     watchdog_lock::install(blake3_hex, base);
     watchdog_table::install(blake3_hex, base);
+    node_lock::install(blake3_hex, base);
     // Cache the switch before title threads run, even with the detour off.
     #[cfg(feature = "diagnostics")]
     larp_gpu::fence::waits::enabled();
@@ -57,6 +58,7 @@ pub fn fence_wait(blake3_hex: &str, base: usize) {
 
 const WATCHDOG_BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
 
+mod node_lock;
 mod watchdog_table;
 mod stream_speed;
 
@@ -1397,6 +1399,7 @@ static INGAME_TICK: AtomicUsize = AtomicUsize::new(0);
 extern "system" fn ingame_ticking(state: usize) -> usize {
     // SAFETY: the function as it was; its caller passes the state alone.
     let original: extern "system" fn(usize) -> usize = unsafe { std::mem::transmute(INGAME_TICK.load(Ordering::Acquire)) };
+    larp_core::thread_policy::enter_critical_tick_thread();
     #[cfg(feature = "diagnostics")]
     larp_gpu::ticks::entered();
     larp_hle::reflex::tick_begin();
@@ -1406,6 +1409,7 @@ extern "system" fn ingame_ticking(state: usize) -> usize {
     #[cfg(feature = "diagnostics")]
     larp_gpu::ticks::returned();
     larp_hle::reflex::tick_end();
+    larp_core::thread_policy::exit_critical_tick_thread();
     result
 }
 
@@ -1420,6 +1424,7 @@ static POST_FRAME_TOKEN: AtomicUsize = AtomicUsize::new(0);
 extern "system" fn frame_token_posting(token: u64) -> u64 {
     // SAFETY: the function as it was.
     let original: extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(POST_FRAME_TOKEN.load(Ordering::Acquire)) };
+    larp_core::thread_policy::enter_critical_render_thread();
     larp_hle::reflex::frame_posted(token);
     larp_hle::dlss::render_frame_begins();
     stream_speed::frame();

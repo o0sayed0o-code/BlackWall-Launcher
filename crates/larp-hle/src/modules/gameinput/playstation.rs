@@ -258,7 +258,7 @@ pub(super) fn configured_lightbar() -> Option<[u8; 3]> {
     *LIGHTBAR
 }
 
-fn parse_lightbar_color(raw: &str) -> Option<[u8; 3]> {
+pub(super) fn parse_lightbar_color(raw: &str) -> Option<[u8; 3]> {
     let s = raw.trim();
     if s.eq_ignore_ascii_case("off") {
         return Some([0, 0, 0]);
@@ -805,6 +805,12 @@ fn set_title_lightbar(bar: TitleBar) {
         &mut *TITLE_LIGHTBAR.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
         bar,
     );
+    if super::xbox_led::other_active() {
+        match bar {
+            TitleBar::Lit(rgb) => super::xbox_led::title(Some(rgb)),
+            TitleBar::Reset | TitleBar::Never => super::xbox_led::title(None),
+        }
+    }
     let lit = |bar| matches!(bar, TitleBar::Lit(_));
     if lit(before) != lit(bar) {
         tracing::info!(on = lit(bar), "light bar: the title's police lights");
@@ -859,7 +865,7 @@ pub(super) fn install_hook(exact: bool) {
         return;
     }
     CONNECTED_NOW.store(present(), Ordering::Release);
-    if !hooks_enabled() {
+    if !hooks_enabled() && !super::xbox_led::other_active() {
         tracing::debug!("adaptive triggers: disabled (LARP_DS_TRIGGERS=0 or LARP_DUALSENSE=0)");
         return;
     }
@@ -960,12 +966,13 @@ unsafe extern "system" fn apply_hook(
         unsafe { std::mem::transmute(original) };
     // SAFETY: forwarded from the title's call.
     let result = unsafe { original(pad, list) };
-    if enabled()
+    let triggers_active = enabled();
+    if (triggers_active || super::xbox_led::other_active())
         && !RELEASING.load(Ordering::Acquire)
         && let Some(base) = crate::runtime::main_image()
     {
         // SAFETY: the list is the title's, and `capture` checks every pointer.
-        unsafe { capture(base, list, feedback) };
+        unsafe { capture(base, list, feedback, triggers_active) };
     }
     result
 }
@@ -994,7 +1001,12 @@ fn title_lightbar_effect(ty: i32, values: &[u8; 16]) {
 /// Reads the effect objects the title built and keeps the last one of each
 /// trigger. The list is `{ pointer, count }` at `list`.
 #[cfg(windows)]
-unsafe fn capture(base: usize, list: *const std::ffi::c_void, feedback: super::Feedback) {
+unsafe fn capture(
+    base: usize,
+    list: *const std::ffi::c_void,
+    feedback: super::Feedback,
+    triggers_active: bool,
+) {
     // The title sends an effect when it changes, not every frame: a trigger
     // keeps its effect until the title sends another or releases it.
     if list.is_null() {
@@ -1043,6 +1055,9 @@ unsafe fn capture(base: usize, list: *const std::ffi::c_void, feedback: super::F
             title_lightbar_effect(ty, &values);
             continue;
         }
+        if !triggers_active {
+            continue;
+        }
         let slot = match target {
             2 => &mut found.left,
             3 => &mut found.right,
@@ -1059,10 +1074,10 @@ unsafe fn capture(base: usize, list: *const std::ffi::c_void, feedback: super::F
         *slot = if bytes[0] == 0x05 { [0; 11] } else { bytes };
     }
     // Always process lightbar events above, even with feedback muted.
-    let mut hooked = HOOKED
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if feedback.allows() {
+    if triggers_active && feedback.allows() {
+        let mut hooked = HOOKED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *hooked = found;
     }
 }

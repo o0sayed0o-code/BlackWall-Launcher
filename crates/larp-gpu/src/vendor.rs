@@ -165,6 +165,7 @@ pub(crate) struct HostPolicy {
     pub vendor: Vendor,
     pub device_id: u32,
     pub family: GpuFamily,
+    pub ada: bool,
     // Queried only for the native Blackwell shadow workaround.
     pub driver_version: Option<u64>,
     pub shadow_od: bool,
@@ -219,6 +220,7 @@ impl HostPolicy {
         read: impl Fn(&str) -> Result<String, VarError>,
     ) -> Self {
         let family = GpuFamily::detect(vendor, device_id, name);
+        let ada = vendor == Vendor::Nvidia && ada(name);
         let amd = vendor == Vendor::Amd;
         let rdna2 = family == GpuFamily::Rdna2;
         let native_nvidia = vendor == Vendor::Nvidia && !wine;
@@ -253,6 +255,7 @@ impl HostPolicy {
             vendor,
             device_id,
             family,
+            ada,
             driver_version,
             shadow_od: affected_shadow_driver(driver_version),
             journal_startup_psos: amd && wine,
@@ -519,6 +522,12 @@ pub(crate) fn blackwell_gpu() -> bool {
     policy().family == GpuFamily::NvidiaBlackwell
 }
 
+/// Whether the host device is an RTX 40 (Ada Lovelace) GPU, which supports
+/// native 2x DLSS-G and paces unlocked 3x/4x like native 2x.
+pub(crate) fn ada_gpu() -> bool {
+    policy().ada
+}
+
 /// Before any worker, heap probe or cache key (vodka-rdna 830c64b, 48f5910).
 pub(crate) fn init(
     vendor_id: u32,
@@ -654,6 +663,20 @@ fn blackwell(name: &str) -> bool {
                     .or_else(|| model.strip_suffix('D'))
                     .unwrap_or(model);
                 matches!(digits.as_bytes(), [b'5', b'0', b'1'..=b'9', b'0'..=b'9'])
+            }))
+}
+
+fn ada(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    let mut words = name.split_ascii_whitespace();
+    words.clone().any(|word| word == "ADA")
+        || (words.any(|word| word == "RTX")
+            && words.next().is_some_and(|model| {
+                let digits = model
+                    .strip_suffix("TI")
+                    .or_else(|| model.strip_suffix('D'))
+                    .unwrap_or(model);
+                matches!(digits.as_bytes(), [b'4', b'0', b'1'..=b'9', b'0'..=b'9'])
             }))
 }
 

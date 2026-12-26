@@ -30,6 +30,7 @@ mod file;
 mod menu;
 pub(crate) use menu::cycle_overlay;
 mod panels;
+mod tex_upgrades;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -111,6 +112,16 @@ impl Opt {
             .or_else(|| self.running.map(|i| self.def.choices[i].value))
     }
 
+    /// Queues what runs already, for a value of ours that moved under it: false,
+    /// and nothing queued, when the player gave one.
+    fn asks_again(&mut self) -> bool {
+        if self.written().is_some() {
+            return false;
+        }
+        self.queued.get_or_insert(self.running);
+        true
+    }
+
     // A live block may already contain our zero from native TAAU. Use
     // the original positive title choice or its documented default (1).
     fn block_value(&self, protect: bool, title: Option<f64>) -> Option<f64> {
@@ -119,6 +130,9 @@ impl Opt {
             return Some(3.0);
         }
         let value = self.written();
+        if let Some(step) = tex_upgrades::floor(self.def.key, value, title) {
+            return Some(step);
+        }
         if protect && self.def.key == "taa" && value == Some(0.0) {
             static NOTE: std::sync::Once = std::sync::Once::new();
             NOTE.call_once(|| tracing::warn!(
@@ -1358,7 +1372,10 @@ pub unsafe fn applying(block: *mut u8) {
         } else {
             was
         };
-        match o.block_value(protect, o.title.or(Some(was))) {
+        // A dynamic tex_upgrades step found back is not the title's own cap.
+        let own = o.title.filter(|_| tex_upgrades::ours(o.def.key, was, o.title));
+        let was = own.unwrap_or(was);
+        match o.block_value(protect, o.title.or(Some(was))).or(own) {
             None => {
                 if first
                     || o.title.is_none()
@@ -1614,6 +1631,16 @@ pub unsafe fn updating(manager: usize) {
     unsafe { count::entered(manager) };
 }
 
+/// Queues `key` to be given to the title again, a value of ours for it having moved.
+fn give_again(key: &str) {
+    let mut guard = state();
+    let Some(s) = guard.as_mut() else { return };
+    let Some(o) = s.opts.iter_mut().find(|o| o.def.key == key) else { return };
+    if o.asks_again() {
+        QUEUED.store(true, Ordering::Release);
+    }
+}
+
 /// At the entry of `frame_settings_mgr_needs_update(manager)`: a change
 /// waiting to take effect in this run goes to the manager's set in a copy
 /// of its current block, unless the manager holds a pending or a
@@ -1654,6 +1681,9 @@ pub unsafe fn asking(manager: usize, world_lod: *const f32) {
     if HDR_STEP.load(Ordering::Acquire) != STEP_DONE {
         // SAFETY: the caller's.
         unsafe { hdr_step(manager) };
+    }
+    if tex_upgrades::turns() {
+        give_again(tex_upgrades::KEY);
     }
     if !QUEUED.load(Ordering::Acquire) {
         return;

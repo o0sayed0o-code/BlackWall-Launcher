@@ -103,6 +103,9 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_DS_HAPTICS",
     "LARP_DS_TRIGGER_STRENGTH",
     "LARP_DS_LIGHTBAR",
+    "LARP_CONTROLLER_LED",
+    "LARP_DEFER_LISTS",
+    "LARP_PRELUDE_UPLOADS",
     "LARP_MIP_BIAS",
     "LARP_KEPT_MIPS_MB",
     "LARP_DSTORAGE_CACHE_GB",
@@ -577,6 +580,32 @@ fn build_for_adapter(
 
     if kind == Kind::Shaders {
         return Ok(child);
+    }
+    // Opt-in Play-only switches: left unset at their default ("off" / "default")
+    // so shader preparation manifests and stock runtime behavior stay unchanged.
+    if matches!(launch.controller_led.as_str(), "auto" | "dynamic") {
+        child.env("LARP_CONTROLLER_LED", &launch.controller_led);
+    }
+    match launch.defer_lists.as_str() {
+        "off" => {
+            child.env("LARP_DEFER_LISTS", "0");
+        }
+        "on" => {
+            child.env("LARP_DEFER_LISTS", "1");
+        }
+        "auto" => {
+            child.env("LARP_DEFER_LISTS", "auto");
+        }
+        _ => {}
+    }
+    match launch.prelude_uploads.as_str() {
+        "on" => {
+            child.env("LARP_PRELUDE_UPLOADS", "1");
+        }
+        "all" => {
+            child.env("LARP_PRELUDE_UPLOADS", "all");
+        }
+        _ => {}
     }
     // The Linux launcher cannot list the displays, so it has no such choice.
     if cfg!(windows)

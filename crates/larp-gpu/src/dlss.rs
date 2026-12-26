@@ -56,6 +56,7 @@ use crate::object::This;
 
 mod bias_mask;
 pub mod nr;
+mod sanitize;
 
 /// The title's upscaler is answered by DLSS or FSR where the host has one
 /// (checked when the title loads; with neither, the title keeps its own).
@@ -1346,6 +1347,7 @@ pub extern "system" fn destroy_context(context: *mut *mut c_void, _alloc: *const
         crate::rr::hit::release();
         crate::rrraw::clear();
     }
+    sanitize::clear();
     drop(ctx);
     // SAFETY: the title's slot.
     unsafe { context.write(std::ptr::null_mut()) };
@@ -2344,6 +2346,43 @@ fn resolved_input<'a>(
     crate::resource::host_resource(resource)
 }
 
+/// Whether FSR and XeSS also get cleaned float inputs (`LARP_UPSCALER_SANITIZE`,
+/// default on; turns off with `LARP_DLSS_SANITIZE=0` too).
+fn cleans_for_others() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = sanitize::enabled() && crate::enabled_by_default("LARP_UPSCALER_SANITIZE");
+        tracing::info!(on, "upscaler: non-finite colour and motion vectors are cleaned before FSR and XeSS (LARP_UPSCALER_SANITIZE)");
+        on
+    })
+}
+
+/// The area of the motion vectors an upscaler reads, by the title's context flags.
+fn vector_area(ctx_flags: u32, render: [u32; 2], upscale: [u32; 2]) -> [u32; 2] {
+    if ctx_flags & FFX_DISPLAY_RESOLUTION_MV != 0 { upscale } else { render }
+}
+
+/// The colour and the motion vectors a dispatch hands FSR or XeSS, without
+/// their broken texels ([`sanitize`]): `None` for one that is bound as it is.
+/// Both are in `NON_PIXEL_SHADER_RESOURCE`, the copies as well.
+pub(crate) fn cleaned_inputs(
+    list: &crate::host::HostList,
+    state: &mut crate::draw::State,
+    ctx_flags: u32,
+    color: &ID3D12Resource,
+    vectors: &ID3D12Resource,
+    render: [u32; 2],
+    upscale: [u32; 2],
+) -> [Option<ID3D12Resource>; 2] {
+    if !cleans_for_others() {
+        return [None, None];
+    }
+    let area = vector_area(ctx_flags, render, upscale);
+    let (color, vectors) = sanitize::record_pair(list, state, color.as_raw(), render, vectors.as_raw(), area);
+    // SAFETY: a pooled copy, alive: the list holds it until it has run.
+    [color, vectors].map(|copy| copy.and_then(|raw| unsafe { ID3D12Resource::from_raw_borrowed(&raw) }.cloned()))
+}
+
 /// The output's host copy: the title hands its upscaler an output in the
 /// unordered access layout.
 fn output(list: &crate::host::HostList, resource: This) -> Option<*mut c_void> {
@@ -2750,6 +2789,12 @@ fn dispatch_recorded(ctx: &Context, desc: *const u8, title_list: This, epoch: u6
             }
             return;
         };
+        // Clean non-finite / negative texels in float colour & motion vectors
+        // before DLSS SR / Ray Reconstruction (adapted from recompdev/tequila v0.7.1).
+        let mv_area = vector_area(ctx.flags, render, upscale);
+        let (clean_color, clean_vectors) = sanitize::record_pair(list, state, color, render, vectors, mv_area);
+        let color = clean_color.unwrap_or(color);
+        let vectors = clean_vectors.unwrap_or(vectors);
         let exposure = input(list, exposure);
         let mask_state = (bias_mask::use_title()
             && !title_mask.is_null()

@@ -1072,6 +1072,9 @@ pub(crate) struct State {
     /// and restored on return to eliminate 6-core `Arc` refcount ping-pong per draw.
     indirect_args_pin: Option<IndirectPin>,
     indirect_count_pin: Option<IndirectPin>,
+    /// Whether this recording saw a single-target triangle draw while pre-UI
+    /// hudless capture was active (`crate::hudless`).
+    pub(crate) hudless_candidate: bool,
 }
 
 /// Process-invariant runtime optimization flags cached directly on [`State`].
@@ -7222,6 +7225,7 @@ impl State {
             flags: _,
             indirect_args_pin,
             indirect_count_pin,
+            hudless_candidate,
         } = self;
         for &(heap, first, n) in dynamic.iter() {
             crate::descriptor::release_dynamic(heap, first, n);
@@ -7343,6 +7347,7 @@ impl State {
         heap_use_notes.clear();
         *indirect_args_pin = None;
         *indirect_count_pin = None;
+        *hudless_candidate = false;
     }
 
     /// A title recording begins in a host list that holds another one before
@@ -7502,6 +7507,7 @@ impl State {
             flags: _,
             indirect_args_pin: _,
             indirect_count_pin: _,
+            hudless_candidate: _,
         } = self;
         // What the recording before may have left on the host list: what the
         // title set there, and what a pass of the layer's put in its place.
@@ -15541,11 +15547,25 @@ impl State {
             let recorded =
                 self.record_before(list, false, || format!("draw {count}x{instances} from {from} instance {first_instance}"));
             list.note_gpu_work();
+            let mut without_interface = None;
+            if crate::hudless::wanted() && self.targets.len() == 1 && self.depth == 0
+                && let Some(p) = Self::direct_pipeline(self.pipeline as This, false)
+            {
+                let triangle = vertices == 3 && instances == 1;
+                self.hudless_candidate |= triangle;
+                without_interface = crate::hudless::before_target_draw(list, self.targets[0] as This, p, triangle);
+            }
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
                     .DrawInstanced(count, instances, from, first_instance)
             };
+            if let Some(drawn) = without_interface {
+                // Now the frame itself (copies leave all that is set as it is).
+                drawn.copied(list);
+                // SAFETY: as above.
+                unsafe { list.list.DrawInstanced(count, instances, from, first_instance) };
+            }
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
             #[cfg(feature = "diagnostics")]
@@ -15710,9 +15730,9 @@ impl State {
                     #[cfg(feature = "diagnostics")]
                     PrepPath::Direct,
                 )
-                .then_some(expand_rects),
+                .then_some((pipeline, expand_rects)),
         };
-        if let Some(expand_rects) = prepared {
+        if let Some((pipeline, expand_rects)) = prepared {
             #[cfg(feature = "diagnostics")]
             list.note_op(|| self.op_text(format!("indexed {indices}x{instances}"), false));
             #[cfg(not(feature = "diagnostics"))]
@@ -15726,6 +15746,10 @@ impl State {
                 format!("indexed {indices}x{instances} from {first} base {base} instance {first_instance}")
             });
             list.note_gpu_work();
+            if crate::hudless::wanted() && self.targets.len() == 1 && self.depth == 0 {
+                // Only a non-indexed triangle is the interface composite.
+                crate::hudless::before_target_draw(list, self.targets[0] as This, pipeline, false);
+            }
             // SAFETY: an open list with everything set.
             unsafe {
                 if expand_rects {

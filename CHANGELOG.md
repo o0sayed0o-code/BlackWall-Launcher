@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.2.0 - Black Wall v1.2.0 (NVIDIA Stability, Crash Guards, Visual Identity & Opt-In Features)
+
+**Upgrading from Black Wall v1.1.0 to v1.2.0.** Keep your saves and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).
+
+### GPU stability, NVIDIA & Frame Generation
+
+- **GPU keep-awake on pause menus & black screens (`LARP_CARD_AWAKE`):** Keeps NVIDIA GPUs out of deep idle states during menus and scene transitions to prevent sudden frame-time spikes when resuming gameplay (defaults on for NVIDIA GPUs, off on AMD/Intel APUs and handhelds).
+- **Pre-upscaler NaN/Inf input sanitizer (`LARP_DLSS_SANITIZE`):** Single-pass compute sanitizer cleans NaN/Inf color and motion-vector texels before DLSS SR/RR, FSR, and XeSS to prevent black-box bloom artifacts.
+- **Pre-composite HUDless capture (`LARP_FG_HUDLESS`):** Captures clean SDR and HDR10 HUDless frames prior to UI composition for DLSS-G, FSR Frame Generation, and XeSS Frame Generation, dramatically reducing HUD/minimap ghosting.
+- **Streamline DLSS-G hardening:** Adds automatic pause-menu frame-generation pausing (`LARP_MENU_FG_PAUSE`), stall watchdog and focus re-arm recovery (`slfg::Recovery`), RTX 40 Ada 3×/4× Streamline sleep pacing, `LARP_FG_CAMERA=projection`, and `LARP_FG_DEPTH_SEPARATION`.
+- **Dynamic VRAM-aware texture upgrades & mip pacing:** Automatically raises texture streaming upgrades on 12 GB+ and 16 GB+ GPUs while free VRAM headroom is healthy (`LARP_TITLE_TEX_UPGRADES=1` disables) and paces mip uploads at 48 MiB/frame (`LARP_MIPS_FRAME_BUDGET_MB`) with fast empty drain (`LARP_MIPS_FAST_EMPTY_DRAIN`).
+
+### Stability, CPU scheduling & FPS caps
+
+- **Retail build 1.0.2.1 crash & deadlock guards:** Adds `crashguard` (`LARP_CHILD_GUARD`), `recguard` (`LARP_RECSET_GUARD`), `repairguard` (`LARP_VEHICLE_REPAIR_GUARD`), and `hooks::node_lock` (`LARP_NODE_LOCK_PAIR`) to guard known title edge-case faults and deadlocks.
+- **Hybrid CPU soft thread policy (`LARP_SMT_POLICY`):** Defaults to `hybrid-auto` — applies soft CPU-set placement on hybrid P+E CPUs (such as Intel 12th–15th Gen) and priority-only hints on homogeneous CPUs without overriding user affinity masks.
+- **Expanded FPS caps:** Adds **80**, **100**, **144**, and **240** FPS cap choices alongside 20 / 30 / 40 / 60 / 120 in both F10 and the launcher (`HIGHEST_CAP = 240`).
+
+### Opt-in features (all off / default untouched)
+
+- **Third-party & Xbox controller RGB lighting (`LARP_CONTROLLER_LED`):** Optional `PadLights` (GameSir + custom `PadLights.ini`) and Xbox Guide LED bridge under **Settings → Controls → Controller** (default **Off**; leaves Sony DualSense default light bar untouched).
+- **Advanced GPU queue overrides:** Optional **Deferred command list translation** (`LARP_DEFER_LISTS`) and **Graphics-queue prelude uploads** (`LARP_PRELUDE_UPLOADS`) selectors under **Settings → Advanced → Performance** (default **Default** / unset).
+- **Discord Rich Presence:** Optional pure-Rust local Discord IPC status integration under **Settings → Launcher → Behavior** (default **Off**; spawns zero threads and opens no pipes when disabled).
+
+### Visual identity & UI polish
+
+- **Obsidian Monolith Wall icon (Option 1):** New bespoke staggered-masonry monolith wall emblem with luminous platinum center seam across the Windows `.ico`, desktop icons, header mark, and animated startup splash.
+- **Geometric Fortress Relief interior wallpaper (Option C):** Subtle architectural wall relief background across the launcher interior, tuned for high contrast on dark themes and automatically inverted to soft limestone relief on light themes (Paper / Chalk).
+- **Preset cards cleanup:** Removed the leftover winged `V` watermark inside the **Max FPS / Performance / Balanced / Quality** cards and replaced it with Black Wall's staggered monolith wall art.
+
 ## 1.1.0 - Black Wall v1.1.0 (Rebased on Upstream v0.9.2)
 
 **Upgrading from Black Wall v1.0.0 to v1.1.0.** Keep your saves and cache directory (`%APPDATA%\app.blackwall.launcher`). Your saves and DirectStorage cache remain intact; the first launch refreshes shaders and pipelines once for the v0.9.2 runtime improvements.

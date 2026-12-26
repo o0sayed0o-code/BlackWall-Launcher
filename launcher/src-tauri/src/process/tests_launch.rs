@@ -1151,3 +1151,43 @@ fn powershell_quoting_doubles_every_quote_powershell_reads_as_one() {
         "'\u{2018}\u{2018}a\u{201A}\u{201A}b\u{201B}\u{201B}'"
     );
 }
+
+#[test]
+fn opt_in_tier2_toggles_default_unset_and_apply_only_on_play() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let mut cfg = shader_config(root);
+    // Defaults: completely unset on both Play and Shaders.
+    assert_eq!(cfg.launch.controller_led, "off");
+    assert_eq!(cfg.launch.defer_lists, "default");
+    assert_eq!(cfg.launch.prelude_uploads, "default");
+    assert!(!cfg.launch.discord_rpc);
+    for kind in [Kind::Play, Kind::Shaders] {
+        let child = prepare_command(&cfg, root, kind).unwrap();
+        for key in ["LARP_CONTROLLER_LED", "LARP_DEFER_LISTS", "LARP_PRELUDE_UPLOADS"] {
+            assert!(is_managed_larp_env(key), "{key} must be managed");
+            assert_eq!(child_env(&child, key), None, "{key} leaked at default in {kind:?}");
+        }
+    }
+    // Opt-in values apply only on Play, never on Shaders.
+    cfg.launch.controller_led = "auto".into();
+    cfg.launch.defer_lists = "auto".into();
+    cfg.launch.prelude_uploads = "on".into();
+    cfg.launch.prepare_mode = "balanced".into();
+    let play = prepare_command(&cfg, root, Kind::Play).unwrap();
+    assert_eq!(child_env(&play, "LARP_CONTROLLER_LED"), Some("auto".as_ref()));
+    assert_eq!(child_env(&play, "LARP_DEFER_LISTS"), Some("auto".as_ref()));
+    assert_eq!(child_env(&play, "LARP_PRELUDE_UPLOADS"), Some("1".as_ref()));
+
+    let shaders = prepare_command(&cfg, root, Kind::Shaders).unwrap();
+    for key in ["LARP_CONTROLLER_LED", "LARP_DEFER_LISTS", "LARP_PRELUDE_UPLOADS"] {
+        assert_eq!(child_env(&shaders, key), None, "{key} must not affect shader prep");
+    }
+
+    // Also verify portable() strips discord_rpc while keeping controller_led/defer_lists/prelude_uploads.
+    cfg.launch.discord_rpc = true;
+    assert!(!cfg.launch.portable().discord_rpc);
+    assert_eq!(cfg.launch.portable().controller_led, "auto");
+    assert_eq!(cfg.launch.portable().defer_lists, "auto");
+    assert_eq!(cfg.launch.portable().prelude_uploads, "on");
+}

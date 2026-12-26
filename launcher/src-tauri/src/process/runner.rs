@@ -289,7 +289,12 @@ impl Runner {
             for line in crate::diagnostics::startup_memory_lines(&hardware) {
                 output.note(line);
             }
+            let _discord = crate::discord_rpc::Session::maybe_start(
+                kind == Kind::Play && config.launch.discord_rpc,
+                env!("CARGO_PKG_VERSION"),
+            );
             let result = runner.run(&ctx, first, &config, &root, nvidia, &mut output);
+            drop(_discord);
             if kind == Kind::Play
                 && config.launch.auto_minimize
                 && let Some(window) = output.app.get_webview_window("main")

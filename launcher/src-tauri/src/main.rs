@@ -7,6 +7,7 @@ mod budget;
 mod config;
 mod cpu;
 mod diagnostics;
+mod discord_rpc;
 mod displays;
 mod first_run;
 mod hardware;

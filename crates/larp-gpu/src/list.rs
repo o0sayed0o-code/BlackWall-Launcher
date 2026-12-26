@@ -935,9 +935,31 @@ impl Recorded {
         Some((host, std::mem::take(&mut self.earlier)))
     }
 
+    /// Copies are keyed by the address and id of each host recording.
+    /// Visit the cut parts in order, before reset or detach changes either.
+    fn finish_hudless(&mut self, finish: impl Fn(&crate::host::HostList)) {
+        if !self.state.hudless_candidate {
+            return;
+        }
+        self.state.hudless_candidate = false;
+        for host in self.earlier.iter().map(|part| &part.host).chain(self.host.as_ref()) {
+            finish(host);
+        }
+    }
+
+    fn discard_hudless(&mut self) {
+        self.finish_hudless(crate::hudless::list_discarded);
+    }
+
     fn take_payload(&mut self) -> (Vec<Vec<u8>>, Box<crate::draw::State>) {
         self.pristine = true;
         (std::mem::take(&mut self.uploads), std::mem::replace(&mut self.state, spare_state()))
+    }
+}
+
+pub(crate) fn submit_hudless(this: This) {
+    if !this.is_null() {
+        locked_recording(this).finish_hudless(crate::hudless::list_submitted);
     }
 }
 
@@ -947,6 +969,8 @@ type TakenRecording = (Arc<HostLease>, Vec<Part>, Vec<ValueWait>, Vec<Vec<u8>>, 
 /// tables_done. A repeated submission takes the spare and repeats only syncs.
 fn take_recording(this: This) -> Option<TakenRecording> {
     let mut list = locked_recording(this);
+    // Submission skips the HUD pass when capture has since been disabled.
+    list.discard_hudless();
     let again = list.taken;
     let (host, earlier) = list.take_hosts(HostLease::repeat)?;
     let first = earlier.first().map_or(&host, |part| &part.host);
@@ -1194,6 +1218,7 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
         // SAFETY: the title passes one of our lists, and neither records
         // into it nor submits it during its reset.
         let list = unsafe { recording(this) };
+        list.discard_hudless();
         list.uploads.clear();
         list.earlier.clear();
         list.gate.clear();

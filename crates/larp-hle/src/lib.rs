@@ -12,6 +12,7 @@
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
 pub mod beer;
+pub mod crashguard;
 pub mod firstperson;
 mod host;
 pub mod mapmark;
@@ -19,8 +20,10 @@ pub mod modules;
 pub mod mouselook;
 pub mod native_actions;
 pub mod population;
+pub mod recguard;
 mod registry;
 pub mod rainrange;
+pub mod repairguard;
 pub mod runtime;
 pub mod settings;
 // Ported from larpcity/larp v1.3.0 (#3179): rescues the title's spatial audio setup when the

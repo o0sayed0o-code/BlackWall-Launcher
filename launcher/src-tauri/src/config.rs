@@ -102,6 +102,8 @@ pub struct LaunchOptions {
     pub hide_pipeline_banner: bool,
     pub auto_minimize: bool,
     pub auto_runtimes: bool,
+    /// Optional Discord Rich Presence while playing (default: off).
+    pub discord_rpc: bool,
     pub game_language: String,
     pub ultrawide: bool,
     pub disable_native_mods: bool,
@@ -110,6 +112,10 @@ pub struct LaunchOptions {
     pub allow_tearing: bool,
     pub vsync: bool,
     pub async_compute: bool,
+    /// Optional deferred command list translation (`LARP_DEFER_LISTS`): default, off, on, auto.
+    pub defer_lists: String,
+    /// Optional graphics-queue prelude uploads (`LARP_PRELUDE_UPLOADS`): default, on, all.
+    pub prelude_uploads: String,
     pub steadier_sound: bool,
     pub weather_fix: bool,
     /// Restore missing rainfall during free roam.
@@ -122,6 +128,8 @@ pub struct LaunchOptions {
     pub ds_triggers: bool,
     pub ds_trigger_strength: String,
     pub ds_lightbar: String,
+    /// Optional third-party & Xbox controller RGB lighting (`LARP_CONTROLLER_LED`): off, auto, dynamic.
+    pub controller_led: String,
     pub ds_haptics: bool,
     pub dstorage_cache_gb: Option<u64>,
     pub use_mfg_unlocker: bool,
@@ -155,6 +163,7 @@ impl LaunchOptions {
             auto_minimize: defaults.auto_minimize,
             steadier_sound: defaults.steadier_sound,
             auto_runtimes: defaults.auto_runtimes,
+            discord_rpc: defaults.discord_rpc,
             gpu_crash_diagnostics: defaults.gpu_crash_diagnostics,
             gpu_crash_auto: defaults.gpu_crash_auto,
             game_display: defaults.game_display,
@@ -176,6 +185,7 @@ impl LaunchOptions {
             auto_minimize: local.auto_minimize,
             steadier_sound: local.steadier_sound,
             auto_runtimes: local.auto_runtimes,
+            discord_rpc: local.discord_rpc,
             gpu_crash_diagnostics: local.gpu_crash_diagnostics,
             gpu_crash_auto: local.gpu_crash_auto,
             game_display: local.game_display.clone(),
@@ -208,6 +218,7 @@ impl Default for LaunchOptions {
             hide_pipeline_banner: false,
             auto_minimize: true,
             auto_runtimes: true,
+            discord_rpc: false,
             game_language: "auto".into(),
             ultrawide: false,
             disable_native_mods: false,
@@ -215,6 +226,8 @@ impl Default for LaunchOptions {
             allow_tearing: true,
             vsync: false,
             async_compute: true,
+            defer_lists: DEFAULT.into(),
+            prelude_uploads: DEFAULT.into(),
             steadier_sound: false,
             weather_fix: false,
             rain_fix: true,
@@ -224,6 +237,7 @@ impl Default for LaunchOptions {
             ds_triggers: true,
             ds_trigger_strength: "strong".into(),
             ds_lightbar: "dynamic".into(),
+            controller_led: "off".into(),
             ds_haptics: true,
             dstorage_cache_gb: None,
             use_mfg_unlocker: true,
@@ -278,6 +292,9 @@ pub const SUPPORTED_GAME_LANGUAGES: &[&str] = &[
 
 pub(crate) const TRIGGER_STRENGTHS: &[&str] = &["strong", "medium", "weak", "off"];
 pub(crate) const LIGHTBAR_MODES: &[&str] = &["dynamic", "off", "blue", "red", "amber", "magenta", "white"];
+pub(crate) const CONTROLLER_LED_MODES: &[&str] = &["off", "auto", "dynamic"];
+pub(crate) const DEFER_LISTS_MODES: &[&str] = &["default", "off", "on", "auto"];
+pub(crate) const PRELUDE_UPLOADS_MODES: &[&str] = &["default", "on", "all"];
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct SettingsProfile {
@@ -581,6 +598,30 @@ impl Config {
             launch.ds_lightbar = defaults.ds_lightbar;
             dirty = true;
         }
+        if !CONTROLLER_LED_MODES.contains(&launch.controller_led.as_str()) {
+            eprintln!(
+                "Repaired invalid launcher config ({scope}): controller_led {:?} -> {:?}",
+                launch.controller_led, defaults.controller_led
+            );
+            launch.controller_led = defaults.controller_led;
+            dirty = true;
+        }
+        if !DEFER_LISTS_MODES.contains(&launch.defer_lists.as_str()) {
+            eprintln!(
+                "Repaired invalid launcher config ({scope}): defer_lists {:?} -> {:?}",
+                launch.defer_lists, defaults.defer_lists
+            );
+            launch.defer_lists = defaults.defer_lists;
+            dirty = true;
+        }
+        if !PRELUDE_UPLOADS_MODES.contains(&launch.prelude_uploads.as_str()) {
+            eprintln!(
+                "Repaired invalid launcher config ({scope}): prelude_uploads {:?} -> {:?}",
+                launch.prelude_uploads, defaults.prelude_uploads
+            );
+            launch.prelude_uploads = defaults.prelude_uploads;
+            dirty = true;
+        }
         if launch
             .kept_mips_mb
             .is_some_and(|amount| !(1..=MAX_BUDGET_MB).contains(&amount))
@@ -709,6 +750,18 @@ impl Config {
         ensure!(
             PREPARE_MODES.contains(&options.prepare_mode.as_str()),
             "Choose a supported shader preparation mode"
+        );
+        ensure!(
+            CONTROLLER_LED_MODES.contains(&options.controller_led.as_str()),
+            "Choose a supported controller RGB mode"
+        );
+        ensure!(
+            DEFER_LISTS_MODES.contains(&options.defer_lists.as_str()),
+            "Choose a supported deferred list translation mode"
+        );
+        ensure!(
+            PRELUDE_UPLOADS_MODES.contains(&options.prelude_uploads.as_str()),
+            "Choose a supported prelude upload mode"
         );
         ensure!(
             matches!(options.subrender_workers, 0 | 5..=8),

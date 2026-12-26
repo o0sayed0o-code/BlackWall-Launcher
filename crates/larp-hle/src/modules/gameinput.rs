@@ -40,6 +40,7 @@ mod haptics;
 pub(crate) mod menumouse;
 pub mod mnk;
 pub mod options;
+mod padlights;
 pub mod playstation;
 mod ps5_rumble;
 mod ps5_trigger;
@@ -48,6 +49,7 @@ mod seat;
 pub(crate) mod sticks;
 mod taps;
 mod touchpad;
+mod xbox_led;
 pub(crate) use feedback::set_feedback_strength;
 use feedback::{Feedback, Motors};
 use remap::PadRemaps;
@@ -291,6 +293,7 @@ pub fn stop_playstation_rumble() -> bool {
 pub fn shutdown() {
     #[cfg(windows)]
     {
+        xbox_led::shutdown();
         haptics::stop();
         playstation::stop_rumble();
     }
@@ -2986,6 +2989,7 @@ impl Hub {
     /// A hub over the host's input, polled from now on.
     fn start(source: Box<dyn Source>) -> &'static Hub {
         let hub = Hub::new(source);
+        xbox_led::start();
         larp_gpu::on_every_report(stats::report);
         larp_gpu::queue::on_present(stats::presented);
         let mut auto = AutoHid::default();

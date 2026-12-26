@@ -22491,6 +22491,7 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
+            crate::cardawake::frame(frame_draws);
             self.adaptive_wait_us += h_us[HITCH_ADAPTIVE_WAIT];
             crate::reflex::frame_load(crate::reflex::Load {
                 gpu_wait_us: h_us[HITCH_GPU_WAIT],
@@ -23210,8 +23211,18 @@ impl Host {
                 copy.hold(Box::new(w.clone()));
             }
             if xefg {
-                if let Some(inputs) = crate::xefg::tag(list, texture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
+                // Single-plane output (e.g. 4K): prefer pre-UI hudless copy so
+                // XeFG does not warp/ghost the crosshair or minimap.
+                let before = if drawn { None } else { crate::hudless::take_for_frame(texture, [width, height], format) };
+                let (scene, scene_state) = match before.as_deref() {
+                    Some(before) => (before, D3D12_RESOURCE_STATE_COPY_DEST),
+                    None => (texture, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                };
+                if let Some(inputs) = crate::xefg::tag(list, scene, scene_state, [width, height]) {
                     copy.hold(Box::new(inputs));
+                }
+                if let Some(before) = before {
+                    copy.hold(Box::new(before));
                 }
             }
             if drawn {

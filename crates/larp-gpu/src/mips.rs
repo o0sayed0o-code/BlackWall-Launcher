@@ -240,7 +240,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Graphics::Direct3D12::*;
 
@@ -777,6 +777,9 @@ unsafe impl Send for Op {}
 
 struct Operations {
     ops: Vec<Op>,
+    required: Vec<usize>,
+    /// Deferred ops in queue order, with the frames each has waited.
+    held: Vec<(Op, u32)>,
     // Parallel to just the loaded Shows, in the same critical section.
     // The host passes only handles back to sent(). Never reconstruct the
     // submitted destination from a possibly newer Record::shown.
@@ -785,22 +788,72 @@ struct Operations {
     // an unsent destination, so slot reuse cannot grow this queue.
     loaded: VecDeque<(u64, u64, Arc<Hosted>)>,
     queued: u64,
+    frame: u64,
+    since: Option<Instant>,
+    spent: u64,
 }
 
 impl Operations {
     fn show(&mut self, handle: u64, hosted: Arc<Hosted>, loaded: bool) {
+        OPS_PENDING.store(true, Release);
         if loaded {
             self.queued += 1;
             self.loaded.push_back((self.queued, handle, hosted.clone()));
+            self.required.push(self.ops.len());
         }
         self.ops.push(Op::Shows { handle, hosted });
     }
+
+    fn extend_ops(&mut self, ops: impl IntoIterator<Item = Op>, required: bool) {
+        OPS_PENDING.store(true, Release);
+        let start = self.ops.len();
+        self.ops.extend(ops);
+        if required {
+            self.required.extend(start..self.ops.len());
+        }
+    }
+
+    fn turn(&mut self, frame: u64, now: Instant) -> bool {
+        let same = self.frame == frame && self.since.is_some_and(|at| now.duration_since(at) < PACE_FRAME_MOST);
+        if !same {
+            (self.frame, self.since, self.spent) = (frame, Some(now), 0);
+        }
+        !same
+    }
+
+    fn taken_prefix(&self) -> u64 {
+        let mut end = self.queued;
+        for (op, _) in &self.held {
+            let Op::Shows { handle, hosted } = op else { continue };
+            if let Some(&(serial, ..)) =
+                self.loaded.iter().find(|(_, h, shown)| h == handle && Arc::ptr_eq(shown, hosted))
+            {
+                end = end.min(serial - 1);
+            }
+        }
+        end
+    }
+
+    fn mark_required(&mut self, fresh: &mut [Paced]) {
+        for index in self.required.drain(..) {
+            if let Some(slot) = fresh.get_mut(index) {
+                slot.must = true;
+            }
+        }
+    }
 }
+
+static OPS_PENDING: AtomicBool = AtomicBool::new(false);
 
 static OPS: Mutex<Operations> = Mutex::new(Operations {
     ops: Vec::new(),
+    required: Vec::new(),
+    held: Vec::new(),
     loaded: VecDeque::new(),
     queued: 0,
+    frame: 0,
+    since: None,
+    spent: 0,
 });
 
 // Host::submit serializes take through either direct execution or
@@ -810,15 +863,177 @@ static TAKEN: AtomicU64 = AtomicU64::new(0);
 static SENT: AtomicU64 = AtomicU64::new(0);
 static APPLIED: AtomicU64 = AtomicU64::new(0);
 
-fn queue(ops: impl IntoIterator<Item = Op>) {
-    OPS.lock().unwrap_or_else(|e| e.into_inner()).ops.extend(ops);
+fn queue(ops: impl IntoIterator<Item = Op>, required: bool) {
+    OPS.lock().unwrap_or_else(|e| e.into_inner()).extend_ops(ops, required);
 }
 
-/// What waits for the submission about to start, in order.
+fn optional_upgrade(shown: Option<&(u32, Arc<Shape>, Arc<Hosted>)>, first: u32) -> bool {
+    shown.is_some_and(|(old, _, texture)| first < *old && texture.ready() && texture.exposed())
+}
+
+/// The upload bytes a frame's drains send before holding back optional mip
+/// upgrades (`LARP_MIPS_FRAME_BUDGET_MB`, default 48 MiB; `0`/`off` disables).
+/// Adapted from recompdev/tequila v0.7.1 (GPL-3.0-or-later).
+const PACE_BUDGET_MB: u64 = 48;
+/// Frames an optional upgrade may be held back before its group goes past budget.
+const PACE_MOST_FRAMES: u32 = 3;
+/// Longest a single frame counts as one during loads without presents.
+const PACE_FRAME_MOST: Duration = Duration::from_millis(250);
+
+fn pace_budget() -> u64 {
+    static BUDGET: OnceLock<u64> = OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        let asked = std::env::var("LARP_MIPS_FRAME_BUDGET_MB").ok();
+        let mb = budget_mb(asked.as_deref());
+        tracing::info!(mb, "perf: mip handle uploads paced per frame (LARP_MIPS_FRAME_BUDGET_MB, 0: off)");
+        mb << 20
+    })
+}
+
+fn budget_mb(asked: Option<&str>) -> u64 {
+    match asked.map(str::trim) {
+        None | Some("") => PACE_BUDGET_MB,
+        Some(v) if v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false") => 0,
+        Some(v) => v.parse().unwrap_or(PACE_BUDGET_MB),
+    }
+}
+
+fn footprint_bytes(f: &D3D12_PLACED_SUBRESOURCE_FOOTPRINT) -> u64 {
+    let format = f.Footprint.Format.0;
+    let blocks = matches!(format, 70..=84 | 94..=99);
+    let rows = if blocks { f.Footprint.Height.div_ceil(4) } else { f.Footprint.Height };
+    u64::from(f.Footprint.RowPitch) * u64::from(rows) * u64::from(f.Footprint.Depth.max(1))
+}
+
+fn upload_bytes(op: &Op) -> u64 {
+    match op {
+        Op::Upload { copies, .. } => copies.iter().map(|(_, f)| footprint_bytes(f)).sum(),
+        Op::GpuUpload { prepared, .. } => footprint_bytes(&prepared.footprint),
+        Op::Copy { .. } | Op::Shows { .. } => 0,
+    }
+}
+
+fn owns_gpu_scratch(op: &Op) -> bool {
+    matches!(op, Op::GpuUpload { .. })
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Paced {
+    textures: [usize; 2],
+    handle: u64,
+    bytes: u64,
+    must: bool,
+    late: bool,
+}
+
+impl Paced {
+    fn of(op: &Op, waited: u32, tight: bool) -> Paced {
+        let must = |h: &Arc<Hosted>| h.exposed() || h.ready() || h.rest() != crate::texevents::shader_read();
+        let key = |h: &Arc<Hosted>| Arc::as_ptr(h) as usize;
+        let (textures, handle, must) = match op {
+            Op::Upload { into, .. } | Op::GpuUpload { into, .. } => ([key(into), 0], 0, must(into)),
+            Op::Copy { from, into, .. } => ([key(into), key(from)], 0, must(into)),
+            Op::Shows { handle, hosted } => ([key(hosted), 0], *handle, must(hosted)),
+        };
+        let mut p = Paced { textures, handle, bytes: upload_bytes(op), must, late: waited >= PACE_MOST_FRAMES };
+        p.must |= tight && owns_gpu_scratch(op);
+        p
+    }
+}
+
+fn pace(ops: &[Paced], budget: u64, spent: u64) -> Vec<bool> {
+    if budget == 0 || spent + ops.iter().map(|p| p.bytes).sum::<u64>() <= budget {
+        return vec![true; ops.len()];
+    }
+    let mut parent: Vec<usize> = (0..ops.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut first: FastMap<(bool, u64), usize> = Default::default();
+    for (i, p) in ops.iter().enumerate() {
+        let names = p.textures.iter().filter(|&&t| t != 0).map(|&t| (false, t as u64));
+        for name in names.chain((p.handle != 0).then_some((true, p.handle))) {
+            let j = *first.entry(name).or_insert(i);
+            let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+            if a != b {
+                let (low, high) = (a.min(b), a.max(b));
+                parent[high] = low;
+            }
+        }
+    }
+    let roots: Vec<usize> = (0..ops.len()).map(|i| root(&mut parent, i)).collect();
+    let mut must = vec![false; ops.len()];
+    let mut late = vec![false; ops.len()];
+    let mut bytes = vec![0u64; ops.len()];
+    for (i, p) in ops.iter().enumerate() {
+        must[roots[i]] |= p.must;
+        late[roots[i]] |= p.late;
+        bytes[roots[i]] += p.bytes;
+    }
+    let mut go = vec![false; ops.len()];
+    let mut used: u64 = spent + (0..ops.len()).filter(|&i| roots[i] == i && must[i]).map(|i| bytes[i]).sum::<u64>();
+    let mut any = false;
+    for i in 0..ops.len() {
+        if roots[i] != i {
+            continue;
+        }
+        if must[i] || bytes[i] == 0 {
+            go[i] = true;
+        } else if used + bytes[i] <= budget || (!any && (used == 0 || late[i])) {
+            go[i] = true;
+            used += bytes[i];
+            any = true;
+        }
+    }
+    roots.iter().map(|&r| go[r]).collect()
+}
+
+fn drain_paced(queued: &mut Operations, budget: u64, frame: u64, at: Instant) -> Vec<Op> {
+    let fresh = std::mem::take(&mut queued.ops);
+    let turned = queued.turn(frame, at);
+    let bytes: u64 = if budget == 0 { 0 } else { fresh.iter().map(upload_bytes).sum() };
+    if queued.held.is_empty() && (budget == 0 || queued.spent + bytes <= budget) {
+        queued.required.clear();
+        queued.spent += bytes;
+        return fresh;
+    }
+    let prior = queued.held.len();
+    let held = queued.held.drain(..).map(|(op, waited)| (op, waited + u32::from(turned)));
+    let ops: Vec<(Op, u32)> = held.chain(fresh.into_iter().map(|op| (op, 0))).collect();
+    let tight = ops.iter().any(|(op, _)| owns_gpu_scratch(op)) && crate::cardmem::tight_budget();
+    let mut paced: Vec<Paced> =
+        ops.iter().map(|(op, waited)| Paced::of(op, if turned { *waited } else { 0 }, tight)).collect();
+    queued.mark_required(&mut paced[prior..]);
+    let send = pace(&paced, budget, queued.spent);
+    let mut now = Vec::with_capacity(ops.len());
+    for ((op, waited), (go, p)) in ops.into_iter().zip(send.into_iter().zip(&paced)) {
+        if go {
+            queued.spent += p.bytes;
+            now.push(op);
+        } else {
+            queued.held.push((op, waited));
+        }
+    }
+    now
+}
+
+/// What waits for the submission about to start, in order, paced per frame.
 pub(crate) fn take() -> Vec<Op> {
+    static FAST: OnceLock<bool> = OnceLock::new();
+    let fast = crate::perf_flags::env_bool(&FAST, "LARP_MIPS_FAST_EMPTY_DRAIN", "skip idle mip drains");
+    if fast && !OPS_PENDING.load(Acquire) {
+        return Vec::new();
+    }
+    let budget = pace_budget();
     let mut q = OPS.lock().unwrap_or_else(|e| e.into_inner());
-    TAKEN.store(q.queued, Relaxed);
-    std::mem::take(&mut q.ops)
+    let now = drain_paced(&mut q, budget, crate::frame::current(), Instant::now());
+    TAKEN.store(q.taken_prefix(), Relaxed);
+    OPS_PENDING.store(!q.held.is_empty(), Release);
+    now
 }
 
 /// The record of `handle`, or the premise its use breaks: not of a
@@ -1600,10 +1815,12 @@ pub fn landed(into: Destination, ok: bool) {
     with_mips(|m| {
         let Ok(r) = record_in(&mut m.slots, handle) else { return };
         // Queued under the handles' lock, before a completion it allows.
+        let required = r.loaded.is_some()
+            || !r.changes.iter().find(|c| c.id == id).is_some_and(|c| optional_upgrade(r.shown.as_ref(), c.first));
         if let Some(upload) = d.upload {
-            queue([upload]);
+            queue([upload], required);
         }
-        queue(d.gpu);
+        queue(d.gpu, required);
         for (slice, image) in d.cpu {
             r.cpu_slices.insert(slice, image);
         }
@@ -2678,11 +2895,12 @@ fn complete(
 /// behind the handle's entry until the drain that takes these ops has
 /// sent them (`crate::texevents::handle_shows`, `handles_sent`): that drain
 /// finds it waiting, as the registry has it before the ops are queued.
-fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>, mut ops: Vec<Op>) {
+fn exchange(handle: u64, r: &Record, first: u32, shape: Arc<Shape>, hosted: Arc<Hosted>, ops: Vec<Op>) {
     add(EXCHANGED, 1);
+    let required = r.loaded.is_some() || !optional_upgrade(r.shown.as_ref(), first);
     let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
     crate::texevents::handle_shows(handle, r.key, first, shape, hosted.clone());
-    queued.ops.append(&mut ops);
+    queued.extend_ops(ops, required);
     queued.show(handle, hosted, r.loaded.is_some());
 }
 
@@ -3558,7 +3776,7 @@ fn insert_loaded(m: &mut Mips, r: Record, detile: Option<LoadedDetile>, upload: 
         // The entry and the inline detile's ops publish together.
         let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
         crate::texevents::handle_shows(handle, r.key, 0, shape.clone(), hosted.clone());
-        queued.ops.push(upload);
+        queued.extend_ops([upload], true);
         queued.show(handle, hosted.clone(), true);
     } else {
         failed_loaded(handle, r);
@@ -3756,7 +3974,7 @@ fn publish_loaded_detile(handle: u64, job: &LoadedDetile, upload: Option<Op>, re
             loading.landing = None;
             if let Some(upload) = upload {
                 let mut queued = OPS.lock().unwrap_or_else(|e| e.into_inner());
-                queued.ops.push(upload);
+                queued.extend_ops([upload], true);
                 queued.show(handle, job.hosted.clone(), true);
             } else {
                 failed_loaded(handle, r);

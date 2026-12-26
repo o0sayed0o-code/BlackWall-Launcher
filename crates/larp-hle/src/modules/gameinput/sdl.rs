@@ -580,6 +580,12 @@ impl Thread<'_> {
                 is_playstation,
             });
         }
+        super::xbox_led::note_sdl_pads(
+            self.pads
+                .iter()
+                .flatten()
+                .any(|pad| is_playstation_name(&pad.name)),
+        );
     }
 
     /// The open pads' states into the snapshot.

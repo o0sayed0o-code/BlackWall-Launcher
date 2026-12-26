@@ -775,6 +775,40 @@ pub fn pressure_level() -> u32 {
     PRESSURE_LEVEL.load(Relaxed) as u32
 }
 
+/// The card's room now, for a setting that grows with it (`larp_hle::settings`).
+/// Adapted from recompdev/tequila v0.7.1 (GPL-3.0-or-later).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CardRoom {
+    /// What the process holds on the card ([`Figures::used`]).
+    pub used: u64,
+    /// What it may hold there ([`Figures::target`]).
+    pub target: u64,
+    /// The card is short now: the streaming pressure is up ([`pressure_level`]).
+    pub short: bool,
+}
+
+/// [`CardRoom`] now. `None` while the system reports no budget.
+pub fn card_room() -> Option<CardRoom> {
+    card_room_of(figures(), pressure_level())
+}
+
+fn card_room_of(card: Option<Figures>, level: u32) -> Option<CardRoom> {
+    pressure_figures(card).map(|f| CardRoom { used: f.used, target: f.target(), short: level != 0 })
+}
+
+/// The adapter's dedicated video memory in bytes, cached once known.
+pub fn dedicated_bytes() -> u64 {
+    static SIZE: OnceLock<u64> = OnceLock::new();
+    if let Some(&bytes) = SIZE.get() {
+        return bytes;
+    }
+    let bytes = crate::host::host().map_or(0, |h| h.adapter_memory());
+    if bytes != 0 {
+        let _ = SIZE.set(bytes);
+    }
+    bytes
+}
+
 /// The title's band choice is the layer's: [`ask_texture_drop`] reaches it.
 pub fn texture_drop_placed() {
     TEXTURE_DROP_PLACED.store(true, Relaxed);

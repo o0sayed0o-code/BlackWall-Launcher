@@ -117,6 +117,9 @@ fn launch_hint(key: &str, default: &Value) -> String {
         "dsInput" => choices(&["auto", "native", "sdl"]),
         "dsTriggerStrength" => choices(TRIGGER_STRENGTHS),
         "dsLightbar" => choices(LIGHTBAR_MODES),
+        "controllerLed" => choices(config::CONTROLLER_LED_MODES),
+        "deferLists" => choices(config::DEFER_LISTS_MODES),
+        "preludeUploads" => choices(config::PRELUDE_UPLOADS_MODES),
         "subrenderWorkers" => "0, 5, 6, 7, 8".into(),
         "streamBudget" | "cardBudget" => {
             format!("{}–{}, null", config::MIN_MEMORY_BUDGET_MB, config::MAX_BUDGET_MB)
@@ -151,6 +154,7 @@ fn portable_launch(json: &str) -> Result<LaunchOptions> {
         "autoMinimize",
         "steadierSound",
         "autoRuntimes",
+        "discordRpc",
         "gpuCrashDiagnostics",
         "gpuCrashAuto",
         "gameDisplay",

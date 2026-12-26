@@ -85,13 +85,14 @@ fn empty_config_has_the_windows_wire_defaults() {
             "ultimateEdition": false, "viceCityPack": false,
             "dlssPreset": "default", "rrPreset": "auto", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
             "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "full",
-            "hidePipelineBanner": false, "autoMinimize": true, "autoRuntimes": true,
+            "hidePipelineBanner": false, "autoMinimize": true, "autoRuntimes": true, "discordRpc": false,
             "gameLanguage": "auto", "ultrawide": false, "noLetterbox": false, "disableNativeMods": false,
             "allowTearing": true, "vsync": false, "asyncCompute": true,
+            "deferLists": "default", "preludeUploads": "default",
             "steadierSound": false, "weatherFix": false, "rainFix": true, "gpuCrashDiagnostics": false,
             "gpuCrashAuto": true,
             "dsInput": "auto", "dsTriggers": true, "dsTriggerStrength": "strong",
-            "dsLightbar": "dynamic", "dsHaptics": true, "dstorageCacheGb": null,
+            "dsLightbar": "dynamic", "controllerLed": "off", "dsHaptics": true, "dstorageCacheGb": null,
             "useMfgUnlocker": true, "mfgUnlocker": "",
             "gameDisplay": "last", "gameDisplayName": ""
         }

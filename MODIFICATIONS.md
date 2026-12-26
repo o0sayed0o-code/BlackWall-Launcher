@@ -2,6 +2,27 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.2.0 (2026-12-26)
+
+1. **GPU Stability, NVIDIA & Frame Generation Enhancements (Adapted from `recompdev/tequila v0.7.1`, GPL-3.0-or-later)**
+   - Added `crates/larp-gpu/src/cardawake.rs` (`LARP_CARD_AWAKE`, default on for NVIDIA, off on AMD/Intel APUs), `crates/larp-gpu/src/dlss/sanitize.rs` (`LARP_DLSS_SANITIZE` pre-upscaler NaN/Inf compute sanitizer), `crates/larp-gpu/src/hudless.rs` (`LARP_FG_HUDLESS` SDR & HDR10 pre-composite capture for DLSS-G / FSR FG / XeFG), and `crates/larp-gpu/src/slfg.rs` (`LARP_MENU_FG_PAUSE`, `slfg::Recovery` watchdog, Ada 3×/4× Streamline sleep pacing).
+   - Added VRAM-aware dynamic texture upgrade budgeting (`crates/larp-hle/src/settings/tex_upgrades.rs`, `cardmem::card_room()`, `cardmem::dedicated_bytes()`) and 48 MiB/frame mip upload pacing (`crates/larp-gpu/src/mips.rs`).
+   - Preserved **0 edits** to `crates/larp-shader/**`, `crates/larp-gpu/src/shader_cache.rs`, `crates/larp-gpu/src/pipeline/**`, `shaders/replace/**`, and `apps/larp/build.rs` (zero shader cache invalidation).
+
+2. **Title 1.0.2.1 Crash Guards, Hybrid CPU Thread Policy & Extended FPS Caps**
+   - Added `crates/larp-hle/src/{crashguard,recguard,repairguard}.rs` and `apps/larp/src/hooks/node_lock.rs`.
+   - Added `crates/larp-core/src/thread_policy.rs` (`LARP_SMT_POLICY`, default `hybrid-auto`) and wired critical tick/render and DirectStorage background thread hints.
+   - Added **80**, **100**, **144**, and **240** FPS caps in `crates/larp-game/src/settings.rs`, `crates/larp-gpu/src/overlay/advisor.rs` (`HIGHEST_CAP = 240`), and the launcher UI.
+
+3. **Opt-In Features (Default Off / Default Untouched)**
+   - Ported `crates/larp-hle/src/modules/gameinput/{xbox_led,padlights}.rs` (adapted from `WaterFB/PadLights` and `recompdev/tequila`, defaulting to `OFF` so DualSense behavior and idle thread count stay unchanged unless enabled via `LARP_CONTROLLER_LED`).
+   - Added pure-Rust optional Discord Rich Presence (`launcher/src-tauri/src/discord_rpc.rs`, default `false`) and launcher toggles for `LARP_DEFER_LISTS` and `LARP_PRELUDE_UPLOADS` (default unset).
+
+4. **Obsidian Monolith Wall Visual Identity & Preset Watermark Fix**
+   - Updated the Black Wall icon set (`assets/blackwall-icon.png`, `launcher/src-tauri/icons/*`), inline SVG marks, and boot splash to the staggered-masonry Obsidian Monolith Wall design (Option 1).
+   - Added the adaptive Geometric Fortress Relief interior wallpaper (`launcher/src/assets/wall-bg.jpg`) and replaced the leftover winged `V` preset canvas path in `launcher/src/pages/settings/graphics-top.ts` with Black Wall's monolith masonry vector art.
+   - Updated all 14 launcher locale catalogs (`ar`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru`, `tr`, `vi`, `zh-CN`, `zh-TW`).
+
 ## v1.1.0 (2026-12-26)
 
 1. **Full Rebase onto Upstream `v0.9.2` Engine & Launcher**

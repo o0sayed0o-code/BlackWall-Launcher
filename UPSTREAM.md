@@ -5,7 +5,7 @@
 - **Upstream Project:** VODKA (GPL-3.0-or-later)
 - **Imported Version:** `v0.9.2` (clean local source snapshot)
 - **Git Baseline Tag:** `upstream-v0.9.2` (previous baseline: `upstream-v0.7.6`)
-- **Black Wall Current Release:** `v1.1.0`
+- **Black Wall Current Release:** `v1.2.0`
 
 ## Architectural Isolation Rules
 

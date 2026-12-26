@@ -149,6 +149,17 @@ export const launchFields: LaunchFieldMeta[] = [
     ],
   },
   {
+    key: 'controllerLed',
+    label: 'Controller RGB lighting',
+    description: 'Syncs third-party RGB pads (GameSir, Xbox Guide, PadLights.ini) with in-game lighting. Off by default.',
+    control: 'select',
+    choices: [
+      ['off', 'Off'],
+      ['auto', 'Auto (yield to PlayStation)'],
+      ['dynamic', 'Dynamic (always on)'],
+    ],
+  },
+  {
     key: 'dsHaptics',
     label: 'DualSense Haptics (USB)',
     description: 'Connect by USB for detailed vibration effects.',
@@ -207,6 +218,12 @@ export const launchFields: LaunchFieldMeta[] = [
     control: 'toggle',
   },
   {
+    key: 'discordRpc',
+    label: 'Discord Rich Presence',
+    description: 'Shows Black Wall playing status on Discord while the game is running. Off by default.',
+    control: 'toggle',
+  },
+  {
     key: 'autoMinimize',
     label: 'Minimize Launcher While Playing',
     description: 'Restores the launcher when you quit the game.',
@@ -249,6 +266,29 @@ export const launchFields: LaunchFieldMeta[] = [
     label: 'Async Compute Queue',
     description: 'Boosts GPU performance. Turn off if your driver crashes.',
     control: 'toggle',
+  },
+  {
+    key: 'deferLists',
+    label: 'Deferred command list translation',
+    description: 'Translates command lists on worker threads (LARP_DEFER_LISTS). Leave on Default unless testing.',
+    control: 'select',
+    choices: [
+      ['default', 'Default'],
+      ['off', 'Off'],
+      ['on', 'On'],
+      ['auto', 'Auto'],
+    ],
+  },
+  {
+    key: 'preludeUploads',
+    label: 'Graphics-queue prelude uploads',
+    description: 'Routes small frame uploads through the graphics queue (LARP_PRELUDE_UPLOADS). Leave on Default unless testing.',
+    control: 'select',
+    choices: [
+      ['default', 'Default'],
+      ['on', 'Small buffers'],
+      ['all', 'All uploads'],
+    ],
   },
   {
     key: 'prepareMode',
@@ -886,7 +926,11 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: '30', label: '30' },
     { value: '40', label: '40' },
     { value: '60', label: '60' },
+    { value: '80', label: '80' },
+    { value: '100', label: '100' },
     { value: '120', label: '120' },
+    { value: '144', label: '144' },
+    { value: '240', label: '240' },
   ],
   perf_overlay: [
     { value: 'off', label: 'Off', matches: ['default', 'off'] },
@@ -1048,7 +1092,7 @@ export const runtimeHighlights: Record<string, string> = {
 export const icons = {
   mods: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h2.2a1.4 1.4 0 1 1 2.6 0H10v2.3a1.4 1.4 0 1 1 0 2.6V13H3V5.5Z"/></svg>`,
   setup: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.2 4v3.6c0 3.1-2.2 5.6-5.2 6.6-3-1-5.2-3.5-5.2-6.6V4L8 1.8Z"/><path d="m5.6 8 1.7 1.7 3.2-3.4"/></svg>`,
-  brand: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="4" width="56" height="56" rx="14" fill="var(--accent, #e8edf5)"/><rect x="14" y="16" width="9.5" height="32" rx="2.5" fill="var(--accent-fg, #070709)"/><rect x="27.25" y="12" width="9.5" height="40" rx="2.5" fill="var(--accent-fg, #070709)"/><rect x="40.5" y="20" width="9.5" height="28" rx="2.5" fill="var(--accent-fg, #070709)"/></svg>`,
+  brand: `<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="3" y="3" width="58" height="58" rx="14" fill="#0d0f14" stroke="#363c4b" stroke-width="1.5"/><g fill="#262b38" stroke="#454d61" stroke-width="0.9"><rect x="11" y="13" width="10.5" height="8" rx="1.4"/><rect x="23" y="13" width="7" height="8" rx="1.4"/><rect x="34" y="13" width="7" height="8" rx="1.4"/><rect x="42.5" y="13" width="10.5" height="8" rx="1.4"/><rect x="11" y="23" width="6.5" height="8" rx="1.4"/><rect x="19" y="23" width="11" height="8" rx="1.4"/><rect x="34" y="23" width="11" height="8" rx="1.4"/><rect x="46.5" y="23" width="6.5" height="8" rx="1.4"/><rect x="11" y="33" width="11" height="8" rx="1.4"/><rect x="23.5" y="33" width="6.5" height="8" rx="1.4"/><rect x="34" y="33" width="6.5" height="8" rx="1.4"/><rect x="42" y="33" width="11" height="8" rx="1.4"/><rect x="11" y="43" width="8.5" height="8" rx="1.4"/><rect x="21" y="43" width="9" height="8" rx="1.4"/><rect x="34" y="43" width="9" height="8" rx="1.4"/><rect x="44.5" y="43" width="8.5" height="8" rx="1.4"/></g><rect x="31.1" y="11" width="1.8" height="42" rx="0.9" fill="#f3f5f8"/></svg>`,
   play: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.2 2.8a.6.6 0 0 1 .9-.52l8.1 4.8a.6.6 0 0 1 0 1.04l-8.1 4.8a.6.6 0 0 1-.9-.52V2.8Z"/></svg>`,
   stop: `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2"/></svg>`,
   shaders: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.2 13.5 5.4v5.2L8 13.8 2.5 10.6V5.4L8 2.2Z"/><path d="M2.5 5.4 8 8.6l5.5-3.2M8 8.6v5.2"/></svg>`,

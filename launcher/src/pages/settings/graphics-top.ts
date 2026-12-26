@@ -51,11 +51,22 @@ export function showPreset(id?: string): void {
     <dl class="costs">${facts.map(([key, text]) => `<div><dt>${tx(settingCopy[key].label)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`
 }
 
-// The logo, coarser or finer like the picture each preset gives.
-const letter = 'M622 644Q615 621 636 621H690Q708 621 715 640L766 780L825 655Q852 585 916 612Q929 619 922 632Q858 618 835 671Q882 637 907 666Q868 655 814 716Q865 681 893 696Q853 696 798 766Q830 734 875 732L818 841Q807 861 790 861H749Q721 861 708 831Z'
+// The Black Wall monolith masonry emblem, coarser or finer like the picture each preset gives.
+const wallMark = [
+  // Row 0
+  'M24 44h66v48H24Z', 'M100 44h48v48h-48Z', 'M182 44h48v48h-48Z', 'M240 44h66v48h-66Z',
+  // Row 1
+  'M24 106h40v48H24Z', 'M74 106h74v48H74Z', 'M182 106h74v48h-74Z', 'M266 106h40v48h-40Z',
+  // Row 2
+  'M24 168h74v48H24Z', 'M108 168h40v48h-40Z', 'M182 168h40v48h-40Z', 'M232 168h74v48h-74Z',
+  // Row 3
+  'M24 230h56v48H24Z', 'M90 230h58v48H90Z', 'M182 230h58v48h-58Z', 'M250 230h56v48h-56Z',
+  // Center vertical monolith seam
+  'M160 32h10v262h-10Z',
+].join(' ')
 
 function drawArt(): void {
-  const path = new Path2D(letter)
+  const path = new Path2D(wallMark)
   for (const canvas of document.querySelectorAll<HTMLCanvasElement>('.look canvas')) {
     const context = canvas.getContext('2d')
     const id = canvas.dataset.art!
@@ -69,7 +80,6 @@ function drawArt(): void {
     const color = getComputedStyle(look).color
     const alpha = look.getAttribute('aria-checked') === 'true' ? 0.24 : 0.15
     draw.scale(grid / 330, grid / 330)
-    draw.translate(-604, -575)
     draw.fillStyle = draw.strokeStyle = color
     draw.fill(path)
     if (id === 'quality') {
@@ -78,13 +88,13 @@ function drawArt(): void {
       draw.globalCompositeOperation = 'destination-out'
       draw.lineWidth = 5
       draw.beginPath()
-      for (let x = -40; x < 60; x++) {
-        draw.moveTo(560 + x * 15, 900)
-        draw.lineTo(640 + x * 15, 560)
+      for (let x = -10; x < 34; x++) {
+        draw.moveTo(x * 15 - 40, 340)
+        draw.lineTo(x * 15 + 40, -10)
       }
       draw.stroke()
       draw.restore()
-      draw.lineWidth = 7
+      draw.lineWidth = 6
       draw.stroke(path)
     }
     context.clearRect(0, 0, size, size)

@@ -248,6 +248,10 @@ export const settingCopy: Record<string, SettingCopy> = {
     description: 'Detailed DualSense vibration. Requires a USB connection.',
   },
   dsLightbar: { label: 'Light bar', description: 'Game changes the color with what happens on screen.' },
+  controllerLed: {
+    label: 'Controller RGB lighting',
+    description: 'Syncs third-party RGB pads (GameSir, Xbox Guide, PadLights.ini) with in-game lighting. Off by default.',
+  },
   left_stick_sensitivity: {
     label: 'Left stick sensitivity',
     description: 'Below 100% also lowers the top movement speed.',
@@ -296,6 +300,10 @@ export const settingCopy: Record<string, SettingCopy> = {
   uiScale: { label: 'Interface size' },
   theme: { label: 'Theme' },
   autoMinimize: { label: 'While playing', description: 'The launcher comes back when you quit the game.' },
+  discordRpc: {
+    label: 'Discord Rich Presence',
+    description: 'Shows Black Wall playing status on Discord while the game is running. Off by default.',
+  },
   rememberWindowState: { label: 'Remember window size' },
   playtime: {
     label: 'Total playtime',
@@ -340,6 +348,14 @@ export const settingCopy: Record<string, SettingCopy> = {
     description:
       'Runs some GPU work in parallel for a higher frame rate. Turn off if the graphics driver crashes.',
     impact: { GPU: 2 },
+  },
+  deferLists: {
+    label: 'Deferred command list translation',
+    description: 'Translates command lists on worker threads (LARP_DEFER_LISTS). Leave on Default unless testing.',
+  },
+  preludeUploads: {
+    label: 'Graphics-queue prelude uploads',
+    description: 'Routes small frame uploads through the graphics queue (LARP_PRELUDE_UPLOADS). Leave on Default unless testing.',
   },
   subrenderWorkers: {
     label: 'Rendering threads',

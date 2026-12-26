@@ -255,6 +255,21 @@ static GIVEN_LIMIT: AtomicU32 = AtomicU32::new(u32::MAX);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 const NONE: u8 = u8::MAX;
 
+/// Whether the driver's boost is asked for while the title draws next to nothing
+/// ([`crate::cardawake`]), and whether the driver was last told so.
+static LIFT: AtomicBool = AtomicBool::new(false);
+static GIVEN_LIFT: AtomicBool = AtomicBool::new(false);
+
+/// One thread at a time gives the driver a mode ([`give`], [`give_lift`]).
+static GIVING: Mutex<()> = Mutex::new(());
+
+/// Keeps the card at its highest performance state while the title draws next
+/// to nothing (`awake`), without changing the low latency mode itself. Given at
+/// the next tick or present ([`give_lift`]).
+pub(crate) fn lift(awake: bool) {
+    LIFT.store(awake, Relaxed);
+}
+
 /// Asks for `mode`, from any thread at any time.
 pub fn set(mode: Mode) {
     WANTED.store(mode as u8, Relaxed);
@@ -438,11 +453,27 @@ fn sl_sleep_policy() -> SlSleep {
     })
 }
 
+/// Whether an unlocked DLSS-G stack skips `slReflexSleep`: on cards without
+/// native DLSS-G (Turing/Ampere) or with the INT8 proxy. An RTX 40 (Ada) with
+/// unlocked 3x/4x keeps native Streamline Reflex pacing like its own 2x
+/// (adapted from recompdev/tequila v0.7.1, commit `9f85e9c`, GPL-3.0-or-later).
+fn unlocker_skips_sleep() -> bool {
+    unlocker_skips_sleep_for(
+        crate::streamline::dlss_int8_fg_loaded(),
+        crate::streamline::dlss_fg_unlocker_active(),
+        crate::vendor::ada_gpu() || crate::vendor::blackwell_gpu(),
+    )
+}
+
+const fn unlocker_skips_sleep_for(int8_proxy: bool, unlocker_resident: bool, native_dlssg_card: bool) -> bool {
+    int8_proxy || (unlocker_resident && !native_dlssg_card)
+}
+
 fn sl_sleep_now() -> bool {
     should_sl_sleep(
         sl_sleep_policy(),
         matches!(crate::dlssfg::running(), Some(crate::dlssfg::Generator::Dlss)),
-        crate::streamline::dlss_fg_unlocker_active(),
+        unlocker_skips_sleep(),
         GIVEN_LIMIT.load(Relaxed) != 0,
     )
 }
@@ -1120,6 +1151,9 @@ fn api() -> Option<Backend> {
     if GIVEN.load(Relaxed) != wanted || GIVEN_LIMIT.load(Relaxed) != limit {
         give(wanted, limit);
     }
+    if LIFT.load(Relaxed) != GIVEN_LIFT.load(Relaxed) && GIVEN.load(Relaxed) != NONE {
+        give_lift();
+    }
     if !ACTIVE.load(Relaxed) {
         return None;
     }
@@ -1145,7 +1179,6 @@ pub(crate) fn presenting_frame() -> u64 {
 /// ([`tick_begin`]) never holds it. Lock order: this one, then [`Frames`].
 #[cold]
 fn give(wanted: u8, limit: u32) {
-    static GIVING: Mutex<()> = Mutex::new(());
     let _one = GIVING.lock().unwrap_or_else(PoisonError::into_inner);
     if GIVEN.load(Relaxed) == wanted && GIVEN_LIMIT.load(Relaxed) == limit {
         return;
@@ -1167,7 +1200,7 @@ fn give(wanted: u8, limit: u32) {
                 limit_us = limit,
                 ?sleep,
                 unlocker,
-                sleep_with_dlss_fg = should_sl_sleep(sleep, true, unlocker, limit != 0),
+                sleep_with_dlss_fg = should_sl_sleep(sleep, true, unlocker_skips_sleep(), limit != 0),
                 markers_opt = crate::streamline::markers_to_optimize(),
                 "Reflex: through Streamline"
             );
@@ -1177,6 +1210,8 @@ fn give(wanted: u8, limit: u32) {
         set_active(&mut frames, active_after(wanted, given));
         GIVEN_LIMIT.store(limit, Relaxed);
         GIVEN.store(wanted, Relaxed);
+        // The mode just given has taken the lift away.
+        GIVEN_LIFT.store(false, Relaxed);
         return;
     }
     // Off with NVAPI never loaded: nothing to tell the driver.
@@ -1211,6 +1246,32 @@ fn give(wanted: u8, limit: u32) {
     set_active(&mut frames, active_after(wanted, active));
     GIVEN_LIMIT.store(0, Relaxed);
     GIVEN.store(wanted, Relaxed);
+    GIVEN_LIFT.store(false, Relaxed);
+}
+
+/// Tells the driver of [`lift`]: the boost of the mode as it was last given,
+/// and nothing else of it. No activation, frame or verdict changes.
+#[cold]
+fn give_lift() {
+    let _one = GIVING.lock().unwrap_or_else(PoisonError::into_inner);
+    let lift = LIFT.load(Relaxed);
+    if GIVEN_LIFT.swap(lift, Relaxed) == lift || crate::xefg::reserves_latency() {
+        return;
+    }
+    let mode = GIVEN.load(Relaxed);
+    let boost = lift || mode == Mode::Boost as u8;
+    let limit = GIVEN_LIMIT.load(Relaxed);
+    let streamline = crate::streamline::active();
+    let given = if streamline && mode != Mode::Off as u8 {
+        crate::streamline::reflex_mode(u32::from(if boost { Mode::Boost as u8 } else { mode }), limit)
+    } else {
+        API.get_or_init(load).as_ref().is_ok_and(|api| {
+            let frames = frames();
+            let low_latency = !streamline && frames.active && !frames.paused;
+            api.give_mode(low_latency, boost) == 0
+        })
+    };
+    tracing::info!(awake = lift, given, "the card's clocks: kept up while the title draws next to nothing");
 }
 
 /// Whether the mode as given leaves anything to do: the driver's sleep and
@@ -1387,7 +1448,7 @@ impl Frames {
     fn pace(&mut self, api: &Api, boost: bool, policy: CpuSleep, verdict: u64, held: bool) -> bool {
         let sleeps = should_sleep(policy, cpu_bound_in(verdict, self.stamp.generation), held);
         if self.active && sleeps == self.paused {
-            if api.give_mode(sleeps, sleeps && boost) == 0 {
+            if api.give_mode(sleeps, (sleeps && boost) || GIVEN_LIFT.load(Relaxed)) == 0 {
                 self.paused = !sleeps;
             } else {
                 REFUSED.fetch_add(1, Relaxed);
