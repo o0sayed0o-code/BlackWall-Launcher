@@ -162,7 +162,7 @@ const PACKAGES: &[Package] = &[
         detail: "Reduces camera input latency on RTX cards (optional).",
         folder: "dlss",
         source: Source::Files {
-            base: "https://github.com/skuza-oss/vodka-runtimes/releases/download/latewarp-310.7",
+            base: crate::brand::RUNTIMES_LATEWARP_BASE,
         },
         members: &[Member::new(
             "nvngx_latewarp.dll",
@@ -208,7 +208,7 @@ const PACKAGES: &[Package] = &[
             pin: Some("032735c063d372d52961ca4583d449fa2f800be74d5d6373da3ee9b574bc0860"),
         },
         members: &[
-            // Use a private name so Windows only loads the DLL when VODKA requests it.
+            // Use a private name so Windows only loads the DLL when Black Wall requests it.
             Member::new(
                 "dlssg_sm86.dll",
                 "version.dll",

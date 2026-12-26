@@ -21,7 +21,7 @@ mod history;
 mod install;
 pub use history::previous_releases;
 
-pub const REPO: &str = "skuza-oss/vodka";
+pub const REPO: &str = crate::brand::REPO;
 
 /// Read the release stamp without executing the configured runtime.
 pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
@@ -39,39 +39,33 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
     Some(std::str::from_utf8(stamp).ok()?.trim_end_matches(';').to_owned())
 }
 
-/// Where releases are published. GitHub is asked first; the mirror on
-/// git.gtahub.st (Forgejo, same release JSON shape) is used when GitHub
-/// cannot be reached or its download fails.
+/// Where releases are published (configured via `brand.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     GitHub,
-    Mirror,
 }
 
 impl Source {
     fn name(self) -> &'static str {
         match self {
             Source::GitHub => "GitHub",
-            Source::Mirror => "git.gtahub.st",
         }
     }
 
     fn api(self) -> &'static str {
         match self {
-            Source::GitHub => "https://api.github.com/repos/skuza-oss/vodka/releases",
-            Source::Mirror => "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases",
+            Source::GitHub => crate::brand::GITHUB_API_RELEASES,
         }
     }
 
     fn page(self) -> String {
         match self {
             Source::GitHub => format!("https://github.com/{REPO}/releases"),
-            Source::Mirror => "https://git.gtahub.st/skuza/vodka/releases".to_owned(),
         }
     }
 }
-pub const ASSET_NAME: &str = "vodka-win64.zip";
-pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
+pub const ASSET_NAME: &str = crate::brand::ASSET_WIN64;
+pub const CHECKSUMS_NAME: &str = crate::brand::CHECKSUMS_NAME;
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAX_RELEASE_ZIP: u64 = 256 * 1024 * 1024;
@@ -89,7 +83,7 @@ pub struct UpdateInfo {
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
     pub checksums_url: Option<String>,
-    /// Which release host this came from ("GitHub" or "git.gtahub.st").
+    /// Which release host this came from ("GitHub").
     pub source: String,
 }
 
@@ -264,7 +258,6 @@ fn allowed_update_url(url: &str) -> bool {
             | "objects.githubusercontent.com"
             | "release-assets.githubusercontent.com"
             | "uploads.github.com"
-            | "git.gtahub.st"
     )
 }
 
@@ -272,7 +265,7 @@ fn http_client(timeout: Duration) -> Result<Client> {
     Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(timeout)
-        .user_agent(format!("VODKA-Launcher/{CURRENT_VERSION}"))
+        .user_agent(format!("{}/{CURRENT_VERSION}", crate::brand::USER_AGENT_PREFIX))
         .build()
         .context("Creating HTTP client for updater")
 }
@@ -302,14 +295,10 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// The latest release, from GitHub or, when GitHub fails, from the mirror.
+/// The latest release from GitHub.
 pub fn check() -> Result<UpdateInfo> {
-    match check_source(Source::GitHub) {
-        Ok(info) => Ok(info),
-        Err(github) => check_source(Source::Mirror).map_err(|mirror| {
-            anyhow!("Could not check for updates. GitHub: {github:#}. git.gtahub.st: {mirror:#}")
-        }),
-    }
+    check_source(Source::GitHub)
+        .map_err(|github| anyhow!("Could not check for updates. GitHub: {github:#}"))
 }
 
 fn check_source(source: Source) -> Result<UpdateInfo> {
@@ -337,7 +326,7 @@ fn download_verified_zip(
     let asset_url = info
         .asset_url
         .as_deref()
-        .context("Release is missing vodka-win64.zip")?;
+        .context("Release is missing blackwall-win64.zip")?;
     ensure!(
         allowed_update_url(asset_url),
         "Refusing download from an unknown host"
@@ -375,14 +364,14 @@ fn download_verified_zip(
     emit_progress(
         app,
         "downloading",
-        format!("Downloading VODKA v{}…", info.latest_version),
+        format!("Downloading Black Wall v{}…", info.latest_version),
         0,
         info.asset_size,
     );
     let mut response = client
         .get(asset_url)
         .send()
-        .context("Downloading vodka-win64.zip")?;
+        .context("Downloading blackwall-win64.zip")?;
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
@@ -420,7 +409,7 @@ fn download_verified_zip(
             emit_progress(
                 app,
                 "downloading",
-                format!("Downloading VODKA v{}…", info.latest_version),
+                format!("Downloading Black Wall v{}…", info.latest_version),
                 downloaded,
                 total,
             );
@@ -480,7 +469,7 @@ fn update_shader_name(name: &str) -> bool {
         )
 }
 
-/// Relative path allowed to be extracted from a VODKA release archive.
+/// Relative path allowed to be extracted from a Black Wall release archive.
 /// Never touches `data/`, `cache/`, runtime DLL folders, `launcher-config.json`, or game files.
 fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let normalized = raw.replace('\\', "/");
@@ -501,8 +490,8 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
     let second = iter.next();
     match (first, second) {
         (
-            "vodka.exe" | "larp.exe" | "vodka-launcher.exe" | "LICENSE" | "README.md"
-            | "CHANGELOG.md",
+            "blackwall.exe" | "larp.exe" | "blackwall-launcher.exe" | "LICENSE" | "NOTICE.md"
+            | "README.md" | "CHANGELOG.md",
             None,
         ) => Some(clean),
         ("linux", Some(file))
@@ -615,7 +604,7 @@ fn restart_with_clean_pack(
     if stale.is_empty() {
         return restart();
     }
-    let backup = tempfile::Builder::new().prefix("vodka-previous-shaders-").tempdir_in(root)?;
+    let backup = tempfile::Builder::new().prefix("blackwall-previous-shaders-").tempdir_in(root)?;
     if stale.iter().any(|p| p == od) {
         fs::create_dir(backup.path().join("nvidia-od"))?;
     }
@@ -672,7 +661,7 @@ impl CloseGate {
 
     fn begin_install(&self) -> Result<std::sync::MutexGuard<'_, bool>> {
         let closing = self.0.try_lock().map_err(|_| anyhow!("Another update is in progress"))?;
-        ensure!(!*closing, "VODKA is closing");
+        ensure!(!*closing, "Black Wall is closing");
         Ok(closing)
     }
 }
@@ -705,16 +694,17 @@ impl UpdateTarget<'_> {
             } else {
                 ensure!(
                     self.selected.file_name().is_some_and(|name| {
-                        name.eq_ignore_ascii_case("vodka.exe") || name.eq_ignore_ascii_case("larp.exe")
+                        name.eq_ignore_ascii_case(crate::brand::CORE_EXE)
+                            || name.eq_ignore_ascii_case("larp.exe")
                     }),
-                    "Select the VODKA executable (vodka.exe)"
+                    "Select the Black Wall executable (blackwall.exe)"
                 );
                 crate::config::validate_path("larpExe", self.selected)?;
                 self.selected
             };
             exe.parent()
                 .filter(|dir| dir.is_absolute() && dir.is_dir())
-                .context("Could not determine VODKA install directory")?
+                .context("Could not determine Black Wall install directory")?
                 .to_owned()
         };
         Ok(dir.canonicalize()?)
@@ -730,7 +720,7 @@ impl UpdateTarget<'_> {
         // A junction may now resolve to a different, equally valid install.
         ensure!(
             self.root()? == original_root,
-            "Could not determine VODKA install directory"
+            "Could not determine Black Wall install directory"
         );
         // A different user's portable launcher can share either directory.
         // Hold both locks through replacement, restart and any rollback.
@@ -747,12 +737,12 @@ impl UpdateTarget<'_> {
 
 /// Resolve the selected tag again. Only the official release hosts determine what to install.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
-    let mut info = match version {
+    let info = match version {
         Some(tag) => history::rollback(tag)?,
         None => check()?,
     };
     if version.is_none() && !info.update_available {
-        bail!("VODKA v{} is already up to date", info.current_version);
+        bail!("Black Wall v{} is already up to date", info.current_version);
     }
 
     let current_exe = std::env::current_exe().context("Locating current launcher executable")?;
@@ -765,38 +755,16 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     let install_dir = target.root()?;
 
     let client = http_client(Duration::from_secs(300))?;
-    let download = |info: &UpdateInfo| -> Result<(install::Package, BTreeSet<PathBuf>)> {
-        let temp = download_verified_zip(app, &client, info, &install_dir)?;
-        let shaders = shader_inventory(temp.reopen()?)?;
-        let archive = temp.reopen().context("Reopening downloaded update archive")?;
-        Ok((install::unpack(archive, version)?, shaders))
-    };
-    let (package, shaders) = match download(&info) {
-        Ok(package) => package,
-        // GitHub answered the check but the download failed: take the same
-        // version from the mirror, verified against the mirror's checksums.
-        Err(github) if info.source == Source::GitHub.name() => {
-            let mirror = history::release(Source::Mirror, Some(&format!("v{}", info.latest_version))).map_err(|e| {
-                anyhow!("Download from GitHub failed ({github:#}); the mirror could not be reached either ({e:#})")
-            })?;
-            ensure!(
-                mirror.latest_version == info.latest_version,
-                "Download from GitHub failed ({github:#}); the mirror does not have v{} yet",
-                info.latest_version
-            );
-            let package = download(&mirror)
-                .with_context(|| format!("GitHub download failed ({github:#}), then mirror download failed"))?;
-            info = mirror;
-            package
-        }
-        Err(error) => return Err(error),
-    };
+    let temp = download_verified_zip(app, &client, &info, &install_dir)?;
+    let shaders = shader_inventory(temp.reopen()?)?;
+    let archive = temp.reopen().context("Reopening downloaded update archive")?;
+    let package = install::unpack(archive, version)?;
 
     let transaction = begin_file_transaction()?;
     emit_progress(
         app,
         "installing",
-        format!("Installing VODKA v{}…", info.latest_version),
+        format!("Installing Black Wall v{}…", info.latest_version),
         0,
         None,
     );
@@ -806,7 +774,7 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
         emit_progress(
             app,
             "restarting",
-            format!("Installed v{} - restarting VODKA...", info.latest_version),
+            format!("Installed v{} - restarting Black Wall...", info.latest_version),
             0,
             None,
         );
@@ -822,8 +790,8 @@ mod tests {
     #[test]
     fn cleanup_leaves_unrelated_backups_and_runners_untouched() {
         let folder = tempfile::tempdir().unwrap();
-        let old = folder.path().join("vodka-launcher.exe.old");
-        let runner = b"MZ...VODKA-BUILD-ID:123456789abc-20261212000000;";
+        let old = folder.path().join("blackwall-launcher.exe.old");
+        let runner = b"MZ...BLACKWALL-BUILD-ID:123456789abc-20261212000000;";
         for data in [b"manual backup".as_slice(), runner.as_slice()] {
             fs::write(&old, data).unwrap();
             cleanup_backup(&old);
@@ -868,15 +836,15 @@ mod tests {
     #[test]
     fn release_allowlist_excludes_win32_aliases() {
         for path in [
-            "vodka.exe.",
-            "vodka-launcher.exe ",
+            "blackwall.exe.",
+            "blackwall-launcher.exe ",
             "scripts/get-runtimes.ps1:stream",
             "scripts./get-runtimes.ps1",
             "scripts/get-runtimes.ps1.",
             "scripts/NUL",
             "licenses/CONOUT$",
             "scripts/COM1.txt",
-            "scripts/.. /vodka.exe",
+            "scripts/.. /blackwall.exe",
             "shader-replace/0123456789abcdef.pixel.dxil ",
             "shader-replace/LPT9.dxil",
             "shader-replace/0123456789abcdef.pixel.dxil::$DATA",
@@ -892,7 +860,7 @@ mod tests {
 
     fn update_package() -> install::Package {
         let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
-        for name in ["vodka.exe", "vodka-launcher.exe"] {
+        for name in ["blackwall.exe", "blackwall-launcher.exe"] {
             zip.start_file(name, SimpleFileOptions::default()).unwrap();
             zip.write_all(b"replacement").unwrap();
         }
@@ -904,7 +872,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let base = dir.path();
         let current = base.join("launcher.exe");
-        let runner = base.join("vodka.exe");
+        let runner = base.join("blackwall.exe");
         let other = base.join("other");
         fs::create_dir(&other).unwrap();
         fs::write(&current, b"launcher").unwrap();
@@ -915,14 +883,14 @@ mod tests {
             other.clone(),
             other.join("game.exe"),
             other.join("larp.exe"),
-            "vodka.exe".into(),
+            "blackwall.exe".into(),
         ] {
             assert!(UpdateTarget { selected: &path, ..target }.root().is_err());
         }
         let root = target.root().unwrap();
         assert_eq!(root, base.canonicalize().unwrap());
         // A valid runner in a different directory cannot authorize the original destination.
-        let changed = other.join("vodka.exe");
+        let changed = other.join("blackwall.exe");
         fs::write(&changed, b"other").unwrap();
         let redirected = UpdateTarget { selected: &changed, ..target };
         assert!(redirected.apply(&root, update_package(), |_| panic!()).is_err());
@@ -943,7 +911,7 @@ mod tests {
         fs::create_dir(&runner).unwrap();
         assert!(target.root().is_err());
         assert_eq!(fs::read(&current).unwrap(), b"launcher");
-        assert!(!base.join("vodka-launcher.exe").exists());
+        assert!(!base.join("blackwall-launcher.exe").exists());
     }
 
     #[test]
@@ -953,7 +921,7 @@ mod tests {
         let current = base.join("launcher.exe");
         let runtime = base.join("runtime");
         fs::create_dir(&runtime).unwrap();
-        let core = runtime.join("vodka.exe");
+        let core = runtime.join("blackwall.exe");
         fs::write(&current, b"launcher").unwrap();
         fs::write(&core, b"core").unwrap();
         let target = UpdateTarget { base, current: &current, selected: &core, rollback: false };
@@ -981,7 +949,7 @@ mod tests {
             let current = base.join("renamed.exe");
             fs::write(&current, b"launcher").unwrap();
             if rollback {
-                fs::write(base.join("vodka.exe"), b"original").unwrap();
+                fs::write(base.join("blackwall.exe"), b"original").unwrap();
             }
             let target = UpdateTarget { base, current: &current, selected: Path::new(""), rollback };
             let root = target.root().unwrap();
@@ -991,8 +959,8 @@ mod tests {
                 assert_eq!(fs::read(exe).unwrap(), b"replacement");
                 Ok(())
             }).unwrap();
-            assert_eq!(fs::read(base.join("vodka.exe")).unwrap(), b"replacement");
-            assert_eq!(fs::read(base.join("vodka-launcher.exe")).unwrap(), b"replacement");
+            assert_eq!(fs::read(base.join("blackwall.exe")).unwrap(), b"replacement");
+            assert_eq!(fs::read(base.join("blackwall-launcher.exe")).unwrap(), b"replacement");
             assert!(!base.join("launcher-config.json").exists());
         }
     }
@@ -1005,8 +973,8 @@ mod tests {
             let current = base.join("portable.exe");
             let config = base.join("launcher-config.json");
             let runner = base.join("separate/larp.exe");
-            let core = runner.with_file_name("vodka.exe");
-            let launcher = runner.with_file_name("vodka-launcher.exe");
+            let core = runner.with_file_name("blackwall.exe");
+            let launcher = runner.with_file_name("blackwall-launcher.exe");
             fs::create_dir(base.join("separate")).unwrap();
             fs::write(&runner, b"legacy").unwrap();
             fs::write(&current, b"portable").unwrap();
@@ -1115,11 +1083,11 @@ mod tests {
     #[test]
     fn parses_sha256sums_lines() {
         let hash = "6d8e088e9e26c112fccf49f4655b974637f537947412da59fe8942ec71a720ae";
-        let text = format!("# release sums\n{hash}  vodka-win64.zip\n");
+        let text = format!("# release sums\n{hash}  blackwall-win64.zip\n");
         assert_eq!(parse_checksum(&text, ASSET_NAME).as_deref(), Some(hash));
-        let star = format!("{} *dist/vodka-win64.zip\n", hash.to_uppercase());
+        let star = format!("{} *dist/blackwall-win64.zip\n", hash.to_uppercase());
         assert_eq!(parse_checksum(&star, ASSET_NAME).as_deref(), Some(hash));
-        assert_eq!(parse_checksum("badhash  vodka-win64.zip", ASSET_NAME), None);
+        assert_eq!(parse_checksum("badhash  blackwall-win64.zip", ASSET_NAME), None);
     }
 
     #[test]
@@ -1131,7 +1099,7 @@ mod tests {
             (Some("new"), None),
         ] {
             let dir = tempfile::tempdir().unwrap();
-            let exe = dir.path().join("vodka.exe");
+            let exe = dir.path().join("blackwall.exe");
             let readme = dir.path().join("README.md");
             fs::write(&exe, b"installed").unwrap();
             fs::write(&readme, b"original").unwrap();
@@ -1141,11 +1109,11 @@ mod tests {
             writer.start_file("README.md", options).unwrap();
             writer.write_all(b"update").unwrap();
             if let Some(bytes) = launcher {
-                writer.start_file("vodka-launcher.exe", options).unwrap();
+                writer.start_file("blackwall-launcher.exe", options).unwrap();
                 writer.write_all(bytes.as_bytes()).unwrap();
             }
             if let Some(bytes) = core {
-                writer.start_file("vodka.exe", options).unwrap();
+                writer.start_file("blackwall.exe", options).unwrap();
                 writer.write_all(bytes.as_bytes()).unwrap();
             }
             assert!(apply_archive(writer.finish().unwrap(), dir.path()).is_err());
@@ -1157,14 +1125,14 @@ mod tests {
     #[test]
     fn corrupt_late_zip_member_leaves_the_installed_release_untouched() {
         let dir = tempfile::tempdir().unwrap();
-        let core = dir.path().join("vodka.exe");
+        let core = dir.path().join("blackwall.exe");
         fs::write(&core, b"installed").unwrap();
         let mut writer = zip::ZipWriter::new(tempfile::tempfile().unwrap());
         let options =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         for name in [
-            "vodka.exe",
-            "vodka-launcher.exe",
+            "blackwall.exe",
+            "blackwall-launcher.exe",
             "scripts/get-runtimes.ps1",
         ] {
             writer.start_file(name, options).unwrap();
@@ -1241,13 +1209,13 @@ mod tests {
     fn future_sidecars_install_roll_back_and_retire_with_the_incoming_pack() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
-        let current = root.join("vodka-launcher.exe");
+        let current = root.join("blackwall-launcher.exe");
         fs::write(&current, b"launcher").unwrap();
         let shader = "shader-replace/0123456789abcdef.compute.dxil";
         let sidecar = "shader-replace/0123456789abcdef.compute.meta";
         let apply = |include: bool, fail: bool| {
             let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
-            for name in ["vodka-launcher.exe", "vodka.exe", shader]
+            for name in ["blackwall-launcher.exe", "blackwall.exe", shader]
                 .into_iter()
                 .chain(include.then_some(sidecar))
             {
@@ -1290,16 +1258,16 @@ mod tests {
             crate::pcsetup::SHADOW_OD,
             ".shader-pack-version",
         ];
-        let current = root.join("vodka-launcher.exe");
+        let current = root.join("blackwall-launcher.exe");
         let new = "2dc364df5d3278b8.compute.dxil";
         for name in stale.into_iter().chain([new, "custom.dxil", "notes.txt"]) {
             fs::write(dir.join(name), name).unwrap();
         }
         fs::write(&current, b"original launcher").unwrap();
-        fs::write(root.join("vodka.exe"), b"original core").unwrap();
+        fs::write(root.join("blackwall.exe"), b"original core").unwrap();
         let attempt = |fail: bool| {
             let mut zip = zip::ZipWriter::new(tempfile::tempfile().unwrap());
-            for name in ["vodka-launcher.exe", "vodka.exe", &format!("shader-replace/{new}")] {
+            for name in ["blackwall-launcher.exe", "blackwall.exe", &format!("shader-replace/{new}")] {
                 zip.start_file(name, SimpleFileOptions::default()).unwrap();
                 zip.write_all(b"new").unwrap();
             }
@@ -1319,14 +1287,14 @@ mod tests {
         for name in stale.into_iter().chain([new]) {
             assert_eq!(fs::read(dir.join(name)).unwrap(), name.as_bytes());
         }
-        assert_eq!(fs::read(root.join("vodka.exe")).unwrap(), b"original core");
+        assert_eq!(fs::read(root.join("blackwall.exe")).unwrap(), b"original core");
         attempt(false).unwrap();
         assert!(stale.iter().all(|name| !dir.join(name).exists()));
         for name in ["custom.dxil", "notes.txt"] {
             assert_eq!(fs::read(dir.join(name)).unwrap(), name.as_bytes());
         }
         let backup = fs::read_dir(root).unwrap().flatten().find(|e| {
-            e.file_name().to_string_lossy().starts_with("vodka-previous-shaders-")
+            e.file_name().to_string_lossy().starts_with("blackwall-previous-shaders-")
         }).unwrap();
         assert_eq!(fs::read(backup.path().join(stale[0])).unwrap(), stale[0].as_bytes());
     }
@@ -1343,8 +1311,8 @@ mod tests {
                 zip.start_file(name, SimpleFileOptions::default()).unwrap();
                 zip.write_all(name.as_bytes()).unwrap();
             };
-            add("vodka.exe");
-            add("vodka-launcher.exe");
+            add("blackwall.exe");
+            add("blackwall-launcher.exe");
             add(&format!("{stem}.dxil"));
             if promoted {
                 for name in &sidecars {
@@ -1359,7 +1327,7 @@ mod tests {
         for name in &sidecars {
             assert_eq!(fs::read(root.join(name)).unwrap(), name.as_bytes());
         }
-        let current = root.join("vodka-launcher.exe");
+        let current = root.join("blackwall-launcher.exe");
         fs::write(&current, b"running launcher").unwrap();
         let failed = install::apply(package(false), root, Some(&current), |_| {
             assert!(sidecars.iter().all(|name| !root.join(name).exists()));
@@ -1394,9 +1362,9 @@ mod tests {
             let f = File::create(&zip_path).unwrap();
             let mut zw = zip::ZipWriter::new(f);
             let opts = SimpleFileOptions::default();
-            zw.start_file("vodka.exe", opts).unwrap();
-            zw.write_all(b"NEW-VODKA-CORE").unwrap();
-            zw.start_file("vodka-launcher.exe", opts).unwrap();
+            zw.start_file("blackwall.exe", opts).unwrap();
+            zw.write_all(b"NEW-BLACKWALL-CORE").unwrap();
+            zw.start_file("blackwall-launcher.exe", opts).unwrap();
             zw.write_all(b"NEW-LAUNCHER").unwrap();
             zw.start_file("shader-replace/0123456789abcdef.pixel.dxil", opts)
                 .unwrap();
@@ -1409,11 +1377,11 @@ mod tests {
             zw.finish().unwrap();
         }
 
-        let (launcher, installed_vodka) =
+        let (launcher, installed_blackwall) =
             apply_archive(File::open(&zip_path).unwrap(), dir.path()).unwrap();
-        assert!(installed_vodka);
+        assert!(installed_blackwall);
         assert_eq!(launcher.as_deref(), Some(b"NEW-LAUNCHER".as_slice()));
-        assert_eq!(fs::read(dir.path().join("vodka.exe")).unwrap(), b"NEW-VODKA-CORE");
+        assert_eq!(fs::read(dir.path().join("blackwall.exe")).unwrap(), b"NEW-BLACKWALL-CORE");
         assert_eq!(
             fs::read(dir.path().join("shader-replace/0123456789abcdef.pixel.dxil")).unwrap(),
             b"SHADER"
@@ -1432,27 +1400,12 @@ mod tests {
     #[test]
     fn allowed_github_hosts_rejects_untrusted_urls() {
         assert!(allowed_update_url(
-            "https://github.com/skuza-oss/vodka/releases/download/v0.2.0/vodka-win64.zip"
+            "https://github.com/black-wall/black-wall/releases/download/v1.0.0/blackwall-win64.zip"
         ));
         assert!(allowed_update_url(
-            "https://objects.githubusercontent.com/abc/vodka-win64.zip"
+            "https://objects.githubusercontent.com/abc/blackwall-win64.zip"
         ));
-        assert!(!allowed_update_url("http://github.com/skuza-oss/vodka"));
-        assert!(allowed_update_url(
-            "https://git.gtahub.st/attachments/0b5a598c-ceb8-453a-b96b-795148bcf850"
-        ));
-        assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
-        assert!(!allowed_update_url("https://evil.example.com/vodka-win64.zip"));
-    }
-
-    /// Network: `cargo test -- --ignored mirror_release_is_usable`.
-    #[test]
-    #[ignore]
-    fn mirror_release_is_usable() {
-        let info = check_source(Source::Mirror).expect("mirror answers");
-        assert_eq!(info.source, "git.gtahub.st");
-        assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
-        assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
-        println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
+        assert!(!allowed_update_url("http://github.com/black-wall/black-wall"));
+        assert!(!allowed_update_url("https://evil.example.com/blackwall-win64.zip"));
     }
 }

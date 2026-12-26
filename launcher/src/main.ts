@@ -1,7 +1,7 @@
 import { editRunner, resolvePendingImport, runRunnerAction } from './runner-actions'
 import type { DiagnosticLogLine, DiagnosticStatus } from './api/diagnostics'
 import { listenForProcessStatus } from './api/launcherShell'
-import { fovSetting, hdrSliderFields, percentageKeys, titleSwitchOff } from './controls'
+import { fovSetting, hdrSliderFields, icons, percentageKeys, titleSwitchOff } from './controls'
 import { setNotice } from './feedback'
 import { setLanguage, t } from './i18n'
 import { type ModChange } from './mods'
@@ -467,6 +467,23 @@ function handleProcessStatus(payload: DiagnosticStatus): void {
   if (autoPlay) void launchProcess('play')
 }
 
+function playStartupSplash(): void {
+  if (typeof window === 'undefined' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  const splash = document.createElement('div')
+  splash.className = 'bw-splash'
+  splash.setAttribute('aria-hidden', 'true')
+  splash.innerHTML = `<div class="bw-splash-core">
+    <div class="bw-splash-emblem">${icons.brand}</div>
+    <div class="bw-splash-title">BLACK WALL</div>
+    <div class="bw-splash-bar"></div>
+  </div>`
+  document.body.append(splash)
+  window.setTimeout(() => {
+    splash.classList.add('is-leaving')
+    window.setTimeout(() => splash.remove(), 300)
+  }, 440)
+}
+
 async function main(): Promise<void> {
   // Quick play can already be running or finishing as the UI opens.
   const deliverStartupStatus = await listenForProcessStatus(handleProcessStatus)
@@ -549,6 +566,7 @@ async function detectHardware(): Promise<void> {
   }
 }
 
+playStartupSplash()
 void main().catch(error => {
   if (!el('notice')) mountShell()
   setNotice(error, true)

@@ -2002,8 +2002,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "larp-launcher"
-version = "0.7.6"
+name = "blackwall-launcher"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "quick-xml",

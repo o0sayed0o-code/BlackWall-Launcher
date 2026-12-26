@@ -91,7 +91,7 @@ function getTopbarSubtitle(): string {
     case 'Mods':
       return t('Changes apply the next time you play.')
     case 'Saves':
-      return t('VODKA backs up your saves before every import or update.')
+      return t('Black Wall backs up your saves before every import or update.')
     case 'Logs':
       return ''
   }
@@ -273,7 +273,7 @@ function drawPaletteDrawer(): void {
 
   if (resetBtn) {
     resetBtn.textContent = custom ? t('Reset Overrides') : t('Reset Default')
-    resetBtn.disabled = !custom && activePreset === 'ember'
+    resetBtn.disabled = !custom && activePreset === 'blackwall'
   }
 }
 
@@ -317,7 +317,7 @@ function applyTokenColorChange(tokenKey: string, hexValue: string, fromCoreAccen
   const resetBtn = el<HTMLButtonElement>('palette-reset-btn')
   if (resetBtn) {
     resetBtn.textContent = custom ? t('Reset Overrides') : t('Reset Default')
-    resetBtn.disabled = !custom && activePreset === 'ember'
+    resetBtn.disabled = !custom && activePreset === 'blackwall'
   }
 
   scheduleColorSave()
@@ -512,7 +512,7 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'palette-reset': {
       const activePreset = detectActivePreset(state.config.theme)
       const custom = hasCustomTokenOverrides(state.config.theme)
-      state.config.theme = custom ? buildThemeForPreset(activePreset) : buildThemeForPreset('ember')
+      state.config.theme = custom ? buildThemeForPreset(activePreset) : buildThemeForPreset('blackwall')
       applyThemeToDocument(state.config.theme)
       drawPaletteDrawer()
       updatePaletteTrigger()
@@ -679,9 +679,14 @@ function mountShell(): void {
 
       <div class="shell">
         <aside class="rail" aria-label="${tx('Launcher navigation')}">
-          <div class="wordmark" data-tauri-drag-region aria-label="VODKA ${tx('by skuza')}">
-            <span class="wordmark-name" data-tauri-drag-region>VODKA</span>
-            <span class="wordmark-by" data-tauri-drag-region>${tx('by skuza')}</span>
+          <div class="wordmark" data-tauri-drag-region aria-label="Black Wall">
+            <div class="wordmark-row" data-tauri-drag-region>
+              <span class="wordmark-emblem" data-tauri-drag-region aria-hidden="true">${icons.brand}</span>
+              <span class="wordmark-stack" data-tauri-drag-region>
+                <span class="wordmark-name" data-tauri-drag-region>BLACK WALL</span>
+                <span class="wordmark-by" data-tauri-drag-region>SUITE</span>
+              </span>
+            </div>
           </div>
           <nav class="rail-nav" role="tablist" aria-orientation="vertical" aria-label="${tx('Primary views')}">
             ${Object.entries(pages).map(
@@ -699,13 +704,9 @@ function mountShell(): void {
           </nav>
           <div class="rail-footer">
             <div class="rail-links">
-              <button type="button" class="rail-link fluxer" data-action="open-link" data-link="fluxer" title="${tx('Join the VODKA server on Fluxer')}">
-                <span class="rail-link-icon">${icons.fluxer}</span>
-                <span class="rail-link-text"><strong>${tx('Join Fluxer')}</strong><small>${tx('VODKA community')}</small></span>
-              </button>
-              <button type="button" class="rail-link kofi" data-action="open-link" data-link="kofi" title="${tx('Support VODKA on Ko-fi')}">
-                <span class="rail-link-icon">${icons.kofi}</span>
-                <span class="rail-link-text"><strong>${tx('Support VODKA')}</strong><small>${tx('Buy me a Ko-fi')}</small></span>
+              <button type="button" class="rail-link repo" data-action="open-link" data-link="repository" title="${tx('Open Black Wall on GitHub')}">
+                <span class="rail-link-icon">${icons.github}</span>
+                <span class="rail-link-text"><strong>${tx('GitHub')}</strong><small>${tx('Source & updates')}</small></span>
               </button>
             </div>
             ${updateMenu()}

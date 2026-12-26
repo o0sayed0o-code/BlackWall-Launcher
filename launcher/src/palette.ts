@@ -36,6 +36,29 @@ export const CORE_TOKEN_KEYS = ['bg', 'surface', 'fg', 'accent'] as const
 
 export const PALETTE_PRESETS: PalettePreset[] = [
   {
+    id: 'blackwall',
+    backendPreset: 'blackwall',
+    name: 'Black Wall',
+    tagline: 'Matte obsidian monolith & platinum',
+    scheme: 'dark',
+    tokens: {
+      bg: '#070709',
+      'bg-elevated': '#0e0e12',
+      surface: '#16161c',
+      'surface-hover': '#202029',
+      border: '#25252f',
+      'border-strong': '#3e3e4e',
+      fg: '#f3f5f8',
+      'fg-muted': '#a6abb8',
+      'fg-subtle': '#717684',
+      accent: '#e8edf5',
+      'accent-fg': '#070709',
+      ok: '#4ade80',
+      warn: '#fbbf24',
+      danger: '#f87171',
+    },
+  },
+  {
     id: 'ember',
     backendPreset: 'ember',
     name: 'Ember',
@@ -205,7 +228,7 @@ export function detectActivePreset(theme: Theme): PresetId {
   const found = PALETTE_PRESETS.find(
     preset => preset.id !== 'ink' && preset.backendPreset === theme.preset,
   )
-  return found ? found.id : 'ember'
+  return found ? found.id : 'blackwall'
 }
 
 export function hasCustomTokenOverrides(theme: Theme): boolean {
@@ -271,5 +294,5 @@ export function formatCssTokensSnippet(theme: Theme): string {
   const active = getPreset(detectActivePreset(theme))
   const resolved = resolveEffectiveTokens(theme)
   const lines = THEME_TOKENS.map(({ key }) => `  --${key}: ${resolved[key]};`)
-  return `/* VODKA Launcher — ${active.name} Palette */\n:root {\n  color-scheme: ${active.scheme};\n${lines.join('\n')}\n}\n`
+  return `/* Black Wall Launcher — ${active.name} Palette */\n:root {\n  color-scheme: ${active.scheme};\n${lines.join('\n')}\n}\n`
 }

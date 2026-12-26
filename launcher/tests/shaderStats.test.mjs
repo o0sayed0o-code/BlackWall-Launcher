@@ -9,7 +9,7 @@ test('compile limits change and recover without replacing preparation progress',
     for (const workers of [2, 1]) {
       assert.ok(stats.ingest(`COMPILE_LIMIT ${reason} ${workers}`))
       assert.deepEqual(stats.compileLimit, { reason, workers })
-      assert.equal(stats.summary(false), 'Shader preparation incomplete · Processed 2 / 5')
+      assert.equal(stats.summary(false, text => text, 'en'), 'Shader preparation incomplete · Processed 2 / 5')
     }
   }
   for (const text of ['COMPILE_LIMIT ram 0', 'COMPILE_LIMIT commit 3', 'COMPILE_LIMIT none 1',
@@ -36,8 +36,8 @@ test('cold and warm runs process the same containers and count skips separately'
     assert.equal(stats.total, 25985)
     assert.equal(stats.pipelines, 25753)
     assert.equal(stats.skipped, 232)
-    assert.ok(stats.summary(false).includes('Cached ' + cached.toLocaleString()))
-    assert.ok(stats.summary(false).includes('Newly translated ' + translated.toLocaleString()))
+    assert.ok(stats.summary(false, text => text, 'en').includes('Cached ' + cached.toLocaleString('en')))
+    assert.ok(stats.summary(false, text => text, 'en').includes('Newly translated ' + translated.toLocaleString('en')))
   }
 })
 
@@ -47,15 +47,15 @@ test('compatibility output reports translations and per-stage pipelines, not cac
   stats.ingest('programs     31 translated of 35 (540 IR instructions)')
   stats.ingest('DXIL         13 emitted of 15 vertex and pixel programs; 13 validated, 11 pipelines')
   stats.ingest('             5 emitted of 5 compute programs; 5 validated, 5 pipelines')
-  assert.equal(stats.summary(false), 'Shader preparation finished · Translated 31 / 35 · Pipelines 16')
+  assert.equal(stats.summary(false, text => text, 'en'), 'Shader preparation finished · Translated 31 / 35 · Pipelines 16')
 })
 
 test('partial and interrupted runs retain progress without inventing counts', () => {
   const stats = new ShaderStats()
   stats.ingest('PROGRESS 2/5')
-  assert.equal(stats.summary(false), 'Shader preparation incomplete · Processed 2 / 5')
+  assert.equal(stats.summary(false, text => text, 'en'), 'Shader preparation incomplete · Processed 2 / 5')
   stats.ingest('PROGRESS 5/5')
-  assert.equal(stats.summary(true), 'Shader preparation incomplete · Processed 5 / 5')
+  assert.equal(stats.summary(true, text => text, 'en'), 'Shader preparation incomplete · Processed 5 / 5')
   assert.equal(new ShaderStats().summary(true), 'Shader preparation incomplete')
 })
 
@@ -63,9 +63,9 @@ test('zero containers and explicit legacy counters keep their zeroes', () => {
   const stats = new ShaderStats()
   stats.ingest('PROGRESS 0/0')
   stats.ingest('prepared     0/0 shaders (no shader containers found)')
-  assert.equal(stats.summary(false), 'Shader preparation finished · Processed 0 / 0')
+  assert.equal(stats.summary(false, text => text, 'en'), 'Shader preparation finished · Processed 0 / 0')
   stats.ingest('cache hits=0 pipelines=0')
-  assert.equal(stats.summary(false), 'Shader preparation finished · Processed 0 / 0 · Cached 0 · Pipelines 0')
+  assert.equal(stats.summary(false, text => text, 'en'), 'Shader preparation finished · Processed 0 / 0 · Cached 0 · Pipelines 0')
 })
 
 test('a final prepared report supersedes compatibility progress and can be relabeled', () => {
@@ -76,5 +76,5 @@ test('a final prepared report supersedes compatibility progress and can be relab
   assert.equal(stats.summary(false, text => '[' + text + ']', 'en'),
     '[Shader preparation finished] · [Processed] 5 / 5 · [Cached] 1 · [Newly translated] 3 · [Pipelines] 4 · [Skipped] 1')
   assert.equal(stats.label, 'Processed')
-  assert.ok(stats.summary(false).includes('Processed 5 / 5'))
+  assert.ok(stats.summary(false, text => text, 'en').includes('Processed 5 / 5'))
 })

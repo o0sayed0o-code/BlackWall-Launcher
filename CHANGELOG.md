@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0 - Black Wall initial release (monolith design, isolated data & clean identity)
+
+- **Clean Black Wall identity:** Shipped as `blackwall.exe` and `blackwall-launcher.exe` with isolated configuration/data directory (`app.blackwall.launcher`), `blackwall-portable.txt`, `.blackwall-install.lock`, `BLACKWALL-BUILD-ID`, `blackwall-win64.zip`, and `BlackWall-Setup.exe` (`%LOCALAPPDATA%\BlackWall`).
+- **Bespoke visual overhaul:** New default **Black Wall** matte-obsidian / platinum theme (WCAG AA verified across all surfaces and status indicators), custom geometric monolith emblem and multi-resolution icons, fast non-blocking startup splash screen, and refined sidebar navigation without legacy external donation/community buttons.
+- **Full 14-language localization:** Updated all 13 translated locale catalogs (`ar`, `de`, `es`, `fr`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru`, `tr`, `zh-CN`, `zh-TW`) and English defaults to Black Wall branding.
+- **Preserved engine & shader compatibility:** Retains the full upstream `v0.7.6` Direct3D 12 runtime, shader translator, pipeline cache, HLE, and `v072_cache_compat` invariants intact. See `NOTICE.md`, `UPSTREAM.md`, and `MODIFICATIONS.md`.
+
+---
+
+### Upstream History (VODKA)
+
 ## 0.7.6 - Driving texture streaming & freeze fix, promoted-cache hardening, SMT/hybrid audio hardening, Auto Perf Alerts & stability fixes
 
 **Upgrading from v0.7.2, v0.7.3, v0.7.4, or v0.7.5?** Keep your existing shader cache. v0.7.6 preserves **100% of existing CPU VSH5 shader translations and cached PSO blobs** with **zero full shader rebuild**.
