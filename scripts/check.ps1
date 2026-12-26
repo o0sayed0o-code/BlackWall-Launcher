@@ -5,7 +5,7 @@
 Runs the local runtime and launcher checks without packaging or launching the game.
 .DESCRIPTION
 Runtime and Full check v0.7.2 cache compatibility after the CLI build. Source
-checks always run. Use the release DXC for the 182-file shader comparison.
+checks always run. Use the release DXC for the 184-file shader comparison.
 BLACKWALL_SHADER_REPLACE_DIR selects a staged package instead of the default paths.
 .PARAMETER Scope
 Runtime runs the core library and CLI tests. Launcher builds the UI and tests
@@ -45,7 +45,7 @@ try {
             'test', '--locked', '--lib',
             '-p', 'larp-core', '-p', 'larp-loader', '-p', 'larp-pipeline', '-p', 'larp-formats',
             '-p', 'larp-deflate', '-p', 'larp-opus',
-            '-p', 'larp-gpu', '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
+            '-p', 'larp-gpu', '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-overlay', '-p', 'larp-ultrawide'
         )
         Invoke-Check $cargo @('test', '--locked', '-p', 'larp')
 

@@ -3,9 +3,9 @@
 ## Baseline
 
 - **Upstream Project:** VODKA (GPL-3.0-or-later)
-- **Imported Version:** `v0.7.6` (clean local source snapshot)
-- **Git Baseline Tag:** `upstream-v0.7.6`
-- **Black Wall First Release:** `v1.0.0`
+- **Imported Version:** `v0.9.2` (clean local source snapshot)
+- **Git Baseline Tag:** `upstream-v0.9.2` (previous baseline: `upstream-v0.7.6`)
+- **Black Wall Current Release:** `v1.1.0`
 
 ## Architectural Isolation Rules
 
@@ -21,7 +21,8 @@ To keep future upstream merges clean and conflict-free while maintaining a 100% 
    - Application identifier: `app.blackwall.launcher` (`%APPDATA%\app.blackwall.launcher` on Windows, `~/.config/blackwall` on Linux).
    - Portable mode marker: `blackwall-portable.txt`.
    - Installer directory: `%LOCALAPPDATA%\BlackWall`.
-   - Never reads from or writes to legacy VODKA directories.
+   - PC Setup Windows registry isolation: `HKCU\Software\BlackWall\PcSetup` and `HKLM\SOFTWARE\BlackWall\PcSetup`.
+   - Never reads from or writes to legacy VODKA directories or registry keys.
 
 ## Syncing a Future Upstream Repository
 

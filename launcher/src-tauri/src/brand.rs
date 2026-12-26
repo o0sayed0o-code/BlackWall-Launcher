@@ -14,9 +14,12 @@ pub const BUILD_ID_PREFIX: &[u8] = b"BLACKWALL-BUILD-ID:";
 pub const CPU_V3_MARKER: &[u8] = b"BLACKWALL-CPU:x86-64-v3;";
 
 pub const REPO: &str = "black-wall/black-wall";
+pub const RELEASE_HOST: &str = "github.com";
 pub const REPO_URL: &str = "https://github.com/black-wall/black-wall";
 pub const RELEASES_URL: &str = "https://github.com/black-wall/black-wall/releases";
 pub const GITHUB_API_RELEASES: &str = "https://api.github.com/repos/black-wall/black-wall/releases";
+pub const BENCHMARK_PACKAGE_URL: &str =
+    "https://github.com/black-wall/black-wall/releases/download/v1.1.0/virage-v0.7.3.post1-win-x64.zip";
 pub const RUNTIMES_LATEWARP_BASE: &str =
     "https://github.com/black-wall/black-wall-runtimes/releases/download/latewarp-310.7";
 

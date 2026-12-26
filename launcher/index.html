@@ -4,9 +4,22 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Black Wall</title>
+  <link rel="icon" type="image/svg+xml" href="/brand/H5-mini.svg">
+  <link rel="stylesheet" href="/boot-splash.css">
 </head>
 <body>
   <div id="app"></div>
+  <div id="boot-splash" class="boot-splash" aria-hidden="true" data-tauri-drag-region>
+    <div class="boot-splash-lockup">
+      <svg class="boot-splash-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="112" height="112" aria-hidden="true">
+        <rect class="bw-frame" x="4" y="4" width="56" height="56" rx="14" fill="var(--accent, #e8edf5)"/>
+        <rect class="bw-slab bw-slab-1" x="14" y="16" width="9.5" height="32" rx="2.5" fill="var(--accent-fg, #070709)"/>
+        <rect class="bw-slab bw-slab-2" x="27.25" y="12" width="9.5" height="40" rx="2.5" fill="var(--accent-fg, #070709)"/>
+        <rect class="bw-slab bw-slab-3" x="40.5" y="20" width="9.5" height="28" rx="2.5" fill="var(--accent-fg, #070709)"/>
+      </svg>
+      <span class="boot-splash-word">BLACK WALL</span>
+    </div>
+  </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
