@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
-use reqwest::blocking::Client;
+use reqwest::{Url, blocking::Client, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
@@ -20,8 +20,6 @@ use crate::config::Config;
 mod history;
 mod install;
 pub use history::previous_releases;
-
-pub const REPO: &str = "skuza-oss/vodka";
 
 /// Read the release stamp without executing the configured runtime.
 pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
@@ -39,37 +37,9 @@ pub(crate) fn installed_build_id(path: &Path) -> Option<String> {
     Some(std::str::from_utf8(stamp).ok()?.trim_end_matches(';').to_owned())
 }
 
-/// Where releases are published. GitHub is asked first; the mirror on
-/// git.gtahub.st (Forgejo, same release JSON shape) is used when GitHub
-/// cannot be reached or its download fails.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Source {
-    GitHub,
-    Mirror,
-}
-
-impl Source {
-    fn name(self) -> &'static str {
-        match self {
-            Source::GitHub => "GitHub",
-            Source::Mirror => "git.gtahub.st",
-        }
-    }
-
-    fn api(self) -> &'static str {
-        match self {
-            Source::GitHub => "https://api.github.com/repos/skuza-oss/vodka/releases",
-            Source::Mirror => "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases",
-        }
-    }
-
-    fn page(self) -> String {
-        match self {
-            Source::GitHub => format!("https://github.com/{REPO}/releases"),
-            Source::Mirror => "https://git.gtahub.st/skuza/vodka/releases".to_owned(),
-        }
-    }
-}
+const RELEASE_HOST: &str = "git.gtahub.st";
+const RELEASE_API: &str = "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases";
+const RELEASE_PAGE: &str = "https://git.gtahub.st/skuza/vodka/releases";
 pub const ASSET_NAME: &str = "vodka-win64.zip";
 pub const CHECKSUMS_NAME: &str = "SHA256SUMS.txt";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -89,7 +59,7 @@ pub struct UpdateInfo {
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
     pub checksums_url: Option<String>,
-    /// Which release host this came from ("GitHub" or "git.gtahub.st").
+    /// Release metadata host, independent of the ZIP delivery endpoint.
     pub source: String,
 }
 
@@ -103,7 +73,7 @@ pub struct UpdateProgress {
 }
 
 #[derive(Deserialize)]
-struct GitHubRelease {
+struct ReleaseMetadata {
     tag_name: String,
     draft: bool,
     prerelease: bool,
@@ -112,11 +82,11 @@ struct GitHubRelease {
     #[serde(default)]
     html_url: String,
     #[serde(default)]
-    assets: Vec<GitHubAsset>,
+    assets: Vec<ReleaseAsset>,
 }
 
 #[derive(Deserialize)]
-struct GitHubAsset {
+struct ReleaseAsset {
     name: String,
     browser_download_url: String,
     #[serde(default)]
@@ -223,10 +193,11 @@ fn parse_semver(raw: &str) -> Option<SemVer> {
 }
 
 pub fn is_newer(current: &str, latest: &str) -> bool {
-    match (parse_semver(current), parse_semver(latest)) {
-        (Some(cur), Some(lat)) => lat > cur,
-        _ => false,
-    }
+    compare_versions(current, latest) == Some(Ordering::Less)
+}
+
+pub(crate) fn compare_versions(current: &str, latest: &str) -> Option<Ordering> {
+    Some(parse_semver(current)?.cmp(&parse_semver(latest)?))
 }
 
 fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
@@ -253,23 +224,66 @@ fn parse_checksum(contents: &str, filename: &str) -> Option<String> {
 }
 
 fn allowed_update_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else {
+    Url::parse(url).is_ok_and(|url| is_release_host(&url))
+}
+
+fn is_release_host(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str() == Some(RELEASE_HOST)
+}
+
+// Forgejo redirects each asset to a numbered attachment on lucia.st (#2490).
+// This host may serve the requested file, but cannot supply release metadata.
+fn mirror_attachment(url: &Url) -> Option<(&str, &str)> {
+    let path = url
+        .as_str()
+        .strip_prefix("https://lucia.st/git/skuza/vodka/")?;
+    let (tag, rest) = path.split_once('/')?;
+    let (id, name) = rest.split_once('/')?;
+    if let Some((base, pre)) = tag.split_once('-') {
+        history::stable(base)?;
+        let (channel, number) = pre.split_once('.')?;
+        if !matches!(channel, "beta" | "rc")
+            || number.is_empty()
+            || !number.bytes().all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+    } else {
+        history::stable(tag)?;
+    }
+    (!id.is_empty()
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && matches!(name, CHECKSUMS_NAME | ASSET_NAME))
+    .then_some((tag, name))
+}
+
+fn allowed_response_url(url: &Url) -> bool {
+    is_release_host(url) || mirror_attachment(url).is_some()
+}
+
+fn allowed_redirect(previous: &[Url], next: &Url) -> bool {
+    // GTA Hub serves metadata directly. Only the requested attachment may redirect.
+    let ([original], Some((tag, name))) = (previous, mirror_attachment(next)) else {
         return false;
     };
-    let host = rest.split('/').next().unwrap_or("");
-    matches!(
-        host,
-        "api.github.com"
-            | "github.com"
-            | "objects.githubusercontent.com"
-            | "release-assets.githubusercontent.com"
-            | "uploads.github.com"
-            | "git.gtahub.st"
-    )
+    original.as_str() == format!("{}/download/{tag}/{name}", RELEASE_PAGE)
 }
 
 fn http_client(timeout: Duration) -> Result<Client> {
     Client::builder()
+        .https_only(true)
+        .referer(false)
+        .redirect(Policy::custom(|attempt| {
+            if allowed_redirect(attempt.previous(), attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.error("Refusing unexpected or excessive release redirect")
+            }
+        }))
         .connect_timeout(Duration::from_secs(15))
         .timeout(timeout)
         .user_agent(format!("VODKA-Launcher/{CURRENT_VERSION}"))
@@ -302,18 +316,8 @@ fn append_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(os)
 }
 
-/// The latest release, from GitHub or, when GitHub fails, from the mirror.
 pub fn check() -> Result<UpdateInfo> {
-    match check_source(Source::GitHub) {
-        Ok(info) => Ok(info),
-        Err(github) => check_source(Source::Mirror).map_err(|mirror| {
-            anyhow!("Could not check for updates. GitHub: {github:#}. git.gtahub.st: {mirror:#}")
-        }),
-    }
-}
-
-fn check_source(source: Source) -> Result<UpdateInfo> {
-    history::release(source, None)
+    history::release(None)
 }
 
 fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, bytes: u64, total: Option<u64>) {
@@ -326,6 +330,38 @@ fn emit_progress(app: &AppHandle, stage: &str, message: impl Into<String>, bytes
             total,
         },
     );
+}
+
+// Only for idempotent GETs before a response body or file transaction exists.
+fn retry_interrupted_get<T, E: std::error::Error + 'static>(
+    send: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    retry_interrupted_get_with(send, std::thread::sleep)
+}
+
+fn retry_interrupted_get_with<T, E: std::error::Error + 'static>(
+    mut send: impl FnMut() -> Result<T, E>,
+    wait: impl FnOnce(Duration),
+) -> Result<T, E> {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset};
+    let error = match send() {
+        Ok(response) => return Ok(response),
+        Err(error) => error,
+    };
+    let mut cause: &(dyn std::error::Error + 'static) = &error;
+    loop {
+        if let Some(io) = cause.downcast_ref::<std::io::Error>()
+            && matches!(io.kind(), BrokenPipe | ConnectionAborted | ConnectionReset)
+        {
+            // Back off once, then surface any further failure.
+            wait(Duration::from_millis(250));
+            return send();
+        }
+        let Some(next) = cause.source() else {
+            return Err(error);
+        };
+        cause = next;
+    }
 }
 
 fn download_verified_zip(
@@ -359,9 +395,7 @@ fn download_verified_zip(
         0,
         info.asset_size,
     );
-    let sums_resp = client
-        .get(checksums_url)
-        .send()
+    let sums_resp = retry_interrupted_get(|| client.get(checksums_url).send())
         .context("Downloading SHA256SUMS.txt")?;
     ensure!(
         sums_resp.status().is_success(),
@@ -379,16 +413,17 @@ fn download_verified_zip(
         0,
         info.asset_size,
     );
-    let mut response = client
-        .get(asset_url)
-        .send()
+    let mut response = retry_interrupted_get(|| client.get(asset_url).send())
         .context("Downloading vodka-win64.zip")?;
     ensure!(
         response.status().is_success(),
         "Update download returned HTTP {}",
         response.status()
     );
-    ensure!(allowed_update_url(response.url().as_str()), "Unexpected download host");
+    ensure!(
+        allowed_response_url(response.url()),
+        "Unexpected download host"
+    );
     let total = response.content_length().or(info.asset_size);
     if let Some(len) = total {
         ensure!(len <= MAX_RELEASE_ZIP, "Update archive exceeds size limit");
@@ -440,13 +475,17 @@ fn download_verified_zip(
         downloaded,
         total,
     );
+    verify_checksum(hasher, &expected_hash)?;
+    Ok(temp)
+}
+
+fn verify_checksum(hasher: Sha256, expected_hash: &str) -> Result<()> {
     let actual_hash = format!("{:x}", hasher.finalize());
     ensure!(
-        actual_hash.eq_ignore_ascii_case(&expected_hash),
+        actual_hash.eq_ignore_ascii_case(expected_hash),
         "SHA-256 mismatch for {ASSET_NAME}: expected {expected_hash}, got {actual_hash}"
     );
-
-    Ok(temp)
+    Ok(())
 }
 
 // Restrict shader-pack extraction to an explicit safe allowlist of current and
@@ -513,7 +552,9 @@ fn allowed_release_entry(raw: &str) -> Option<PathBuf> {
         }
         ("scripts", Some(file)) if file.as_os_str() == "get-runtimes.ps1" && iter.next().is_none() => Some(clean),
         ("licenses", Some(file)) if iter.next().is_none() && matches!(
-            file.as_os_str().to_str()?, "D3D12MA-LICENSE.txt" | "D3D12MA-NOTICES.txt" | "VI-Ultrawide-CREDITS.txt"
+            file.as_os_str().to_str()?,
+            "Archivo-OFL.txt" | "D3D12MA-LICENSE.txt" | "D3D12MA-NOTICES.txt"
+                | "NIS-LICENSE.txt" | "VI-Ultrawide-CREDITS.txt"
         ) => Some(clean),
         ("shader-replace", Some(file)) => {
             let name = file.as_os_str().to_str()?;
@@ -659,6 +700,10 @@ fn apply_archive(archive_file: File, install_dir: &Path) -> Result<(Option<Vec<u
 struct CloseGate(std::sync::Mutex<bool>);
 
 impl CloseGate {
+    fn busy(&self) -> bool {
+        matches!(self.0.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+    }
+
     fn begin_close(&self) -> bool {
         match self.0.try_lock() {
             Ok(mut closing) => {
@@ -681,6 +726,10 @@ static CLOSE_GATE: CloseGate = CloseGate(std::sync::Mutex::new(false));
 
 pub(crate) fn begin_file_transaction() -> Result<std::sync::MutexGuard<'static, bool>> {
     CLOSE_GATE.begin_install()
+}
+
+pub fn busy() -> bool {
+    CLOSE_GATE.busy()
 }
 
 pub fn begin_close() -> bool {
@@ -745,9 +794,9 @@ impl UpdateTarget<'_> {
     }
 }
 
-/// Resolve the selected tag again. Only the official release hosts determine what to install.
+/// Resolve the selected tag again from GTA Hub before installing.
 pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, version: Option<&str>) -> Result<UpdateInfo> {
-    let mut info = match version {
+    let info = match version {
         Some(tag) => history::rollback(tag)?,
         None => check()?,
     };
@@ -765,32 +814,11 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
     let install_dir = target.root()?;
 
     let client = http_client(Duration::from_secs(300))?;
-    let download = |info: &UpdateInfo| -> Result<(install::Package, BTreeSet<PathBuf>)> {
-        let temp = download_verified_zip(app, &client, info, &install_dir)?;
-        let shaders = shader_inventory(temp.reopen()?)?;
-        let archive = temp.reopen().context("Reopening downloaded update archive")?;
-        Ok((install::unpack(archive, version)?, shaders))
-    };
-    let (package, shaders) = match download(&info) {
-        Ok(package) => package,
-        // GitHub answered the check but the download failed: take the same
-        // version from the mirror, verified against the mirror's checksums.
-        Err(github) if info.source == Source::GitHub.name() => {
-            let mirror = history::release(Source::Mirror, Some(&format!("v{}", info.latest_version))).map_err(|e| {
-                anyhow!("Download from GitHub failed ({github:#}); the mirror could not be reached either ({e:#})")
-            })?;
-            ensure!(
-                mirror.latest_version == info.latest_version,
-                "Download from GitHub failed ({github:#}); the mirror does not have v{} yet",
-                info.latest_version
-            );
-            let package = download(&mirror)
-                .with_context(|| format!("GitHub download failed ({github:#}), then mirror download failed"))?;
-            info = mirror;
-            package
-        }
-        Err(error) => return Err(error),
-    };
+    let temp = download_verified_zip(app, &client, &info, &install_dir)?;
+    let shaders = shader_inventory(temp.reopen()?)?;
+    let archive = temp.reopen().context("Reopening downloaded update archive")?;
+    let package = install::unpack(archive, version)?;
+    drop(temp);
 
     let transaction = begin_file_transaction()?;
     emit_progress(
@@ -820,6 +848,99 @@ pub fn install_and_restart(app: &AppHandle, base: &Path, core_exe: &Path, versio
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_gtahub_can_supply_release_metadata_and_assets() {
+        assert!(allowed_update_url(RELEASE_API));
+        for origin in [
+            "https://git.vodka.build", "https://download.vodka.build",
+            "https://github.com", "https://api.github.com", "https://objects.githubusercontent.com",
+            "https://git.gtahub.st:8443", "https://user@git.gtahub.st", "http://git.gtahub.st",
+        ] {
+            assert!(!allowed_update_url(origin));
+            assert!(!allowed_redirect(&[url(RELEASE_API)], &url(origin)));
+        }
+        assert!(!allowed_redirect(&[url(RELEASE_API)], &url(RELEASE_PAGE)));
+    }
+
+    #[test]
+    fn retry_only_broken_download_connections_once() {
+        use std::io::{Error, ErrorKind};
+        for (kind, expected) in [
+            (ErrorKind::ConnectionReset, 2),
+            (ErrorKind::ConnectionAborted, 2),
+            (ErrorKind::BrokenPipe, 2),
+            (ErrorKind::TimedOut, 1),
+            (ErrorKind::PermissionDenied, 1),
+            (ErrorKind::ConnectionRefused, 1),
+            (ErrorKind::UnexpectedEof, 1),
+            (ErrorKind::InvalidData, 1),
+        ] {
+            let mut calls = 0;
+            let mut waits = Vec::new();
+            let result = retry_interrupted_get_with(
+                || {
+                    calls += 1;
+                    Err::<(), _>(Error::from(kind))
+                },
+                |delay| waits.push(delay),
+            );
+            assert_eq!(result.unwrap_err().kind(), kind);
+            assert_eq!(calls, expected);
+            assert_eq!(waits, vec![Duration::from_millis(250); expected - 1]);
+        }
+    }
+
+    #[test]
+    fn interrupted_get_returns_the_second_result_without_retrying_again() {
+        use std::io::{Error, ErrorKind};
+        for second in [Ok(42), Err(ErrorKind::BrokenPipe)] {
+            let mut attempts = [Err(ErrorKind::ConnectionReset), second].into_iter();
+            let result = retry_interrupted_get_with(
+                || attempts.next().unwrap().map_err(Error::from),
+                |_| {},
+            );
+            assert_eq!(result.map_err(|e| e.kind()), second);
+            assert_eq!(attempts.len(), 0);
+        }
+        // HTTP errors arrive as responses. Status and body handling stay outside the retry.
+        for status in [200, 403, 503] {
+            let response = retry_interrupted_get_with(
+                || Ok::<_, Error>(status),
+                |_| panic!("unexpected backoff"),
+            );
+            assert_eq!(response.unwrap(), status);
+        }
+    }
+
+    #[test]
+    fn retry_finds_a_broken_connection_below_wrapping_errors() {
+        // reqwest reports a reset as its own error with the io::Error further down the
+        // source chain (reqwest -> hyper -> io), so only walking the chain finds it.
+        #[derive(Debug)]
+        struct Wrapped(Box<dyn std::error::Error + 'static>);
+        impl std::fmt::Display for Wrapped {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("error sending request")
+            }
+        }
+        impl std::error::Error for Wrapped {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(self.0.as_ref())
+            }
+        }
+        use std::io::{Error, ErrorKind};
+        let nested = |kind| Wrapped(Box::new(Wrapped(Box::new(Error::from(kind)))));
+        for (kind, expected) in [(ErrorKind::ConnectionReset, 2), (ErrorKind::TimedOut, 1)] {
+            let mut calls = 0;
+            let result = retry_interrupted_get(|| {
+                calls += 1;
+                Err::<(), _>(nested(kind))
+            });
+            assert!(result.is_err());
+            assert_eq!(calls, expected, "{kind:?}");
+        }
+    }
+
+    #[test]
     fn cleanup_leaves_unrelated_backups_and_runners_untouched() {
         let folder = tempfile::tempdir().unwrap();
         let old = folder.path().join("vodka-launcher.exe.old");
@@ -839,6 +960,19 @@ mod tests {
         let gate = CloseGate::default();
         assert!(gate.begin_close());
         assert!(gate.begin_install().is_err());
+    }
+
+    #[test]
+    fn non_latching_busy_check_leaves_updates_available_after_cancelled_close() {
+        let gate = CloseGate::default();
+        assert!(!gate.busy());
+        // Simulates CloseRequested checking busy() before JS vetoes and flush fails:
+        // subsequent file transactions (update/save import) must still succeed.
+        let guard = gate.begin_install().unwrap();
+        assert!(gate.busy());
+        drop(guard);
+        assert!(!gate.busy());
+        assert!(gate.begin_close());
     }
 
     #[test]
@@ -863,6 +997,17 @@ mod tests {
         for path in ["linux/build.sh", "linux/local.env", "linux/run.sh/extra", "linux/../run.sh"] {
             assert!(super::allowed_release_entry(path).is_none());
         }
+    }
+
+    #[test]
+    fn release_allowlist_accepts_only_named_licenses_in_the_licenses_folder() {
+        for name in ["Archivo-OFL.txt", "NIS-LICENSE.txt"] {
+            assert!(allowed_release_entry(&format!("licenses/{name}")).is_some());
+            assert!(allowed_release_entry(&format!("licenses/{name}.bak")).is_none());
+            assert!(allowed_release_entry(&format!("licenses/extra/{name}")).is_none());
+            assert!(allowed_release_entry(name).is_none());
+        }
+        assert!(allowed_release_entry("licenses/unknown.txt").is_none());
     }
 
     #[test]
@@ -1429,30 +1574,107 @@ mod tests {
         assert!(!dir.path().parent().unwrap().join("escape.txt").exists());
     }
 
+    fn url(value: &str) -> Url {
+        Url::parse(value).unwrap()
+    }
+
     #[test]
-    fn allowed_github_hosts_rejects_untrusted_urls() {
-        assert!(allowed_update_url(
-            "https://github.com/skuza-oss/vodka/releases/download/v0.2.0/vodka-win64.zip"
-        ));
-        assert!(allowed_update_url(
-            "https://objects.githubusercontent.com/abc/vodka-win64.zip"
-        ));
-        assert!(!allowed_update_url("http://github.com/skuza-oss/vodka"));
-        assert!(allowed_update_url(
-            "https://git.gtahub.st/attachments/0b5a598c-ceb8-453a-b96b-795148bcf850"
-        ));
-        assert!(!allowed_update_url("https://git.gtahub.st.evil.example/x.zip"));
-        assert!(!allowed_update_url("https://evil.example.com/vodka-win64.zip"));
+    fn forgejo_redirects_only_to_the_requested_release_attachment() {
+        for (tag, id, name) in [
+            ("v0.7.7", "16108", CHECKSUMS_NAME),
+            ("v0.7.7", "16105", ASSET_NAME),
+            ("v0.7.6", "14986", CHECKSUMS_NAME),
+        ] {
+            let original = url(&format!(
+                "https://git.gtahub.st/skuza/vodka/releases/download/{tag}/{name}"
+            ));
+            let attachment = url(&format!(
+                "https://lucia.st/git/skuza/vodka/{tag}/{id}/{name}"
+            ));
+            assert!(allowed_update_url(original.as_str()));
+            assert!(!allowed_update_url(attachment.as_str()));
+            assert!(allowed_redirect(&[original], &attachment));
+            assert!(allowed_response_url(&attachment));
+        }
+    }
+
+    #[test]
+    fn mirror_prerelease_redirects_require_exact_packager_tags() {
+        for tag in ["v1.2.3-beta.2", "v1.2.3-rc.10"] {
+            let original = url(&format!("{}/download/{tag}/{ASSET_NAME}", RELEASE_PAGE));
+            let next = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
+            assert!(allowed_redirect(&[original], &next));
+        }
+        for tag in [
+            "1.2.3-beta.1", "v1.2.3-alpha.1", "v1.2.3-beta", "v1.2.3-rc.",
+            "v1.2.3-rc.1.2", "v1.2.3-beta.1+meta", "v1.2.3-rc.-1",
+        ] {
+            let next = url(&format!("https://lucia.st/git/skuza/vodka/{tag}/1/{ASSET_NAME}"));
+            assert!(!allowed_response_url(&next), "{tag}");
+        }
+    }
+
+    #[test]
+    fn mirror_redirect_cannot_switch_host_release_or_file() {
+        let previous = [url(
+            "https://git.gtahub.st/skuza/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
+        )];
+        for target in [
+            "http://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
+            "https://lucia.st.evil.example/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
+            "https://lucia.st@evil.example/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
+            "https://user:pass@lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
+            "https://lucia.st:8443/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt",
+            "https://lucia.st/git/other/vodka/v0.7.7/16108/SHA256SUMS.txt",
+            "https://lucia.st/git/skuza/vodka/v0.7.7/bad/SHA256SUMS.txt",
+            "https://lucia.st/git/skuza/vodka/v0.7.7//SHA256SUMS.txt",
+            "https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt/extra",
+            "https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt?other",
+        ] {
+            let next = url(target);
+            assert!(!allowed_redirect(&previous, &next), "{target}");
+            assert!(!allowed_response_url(&next), "{target}");
+        }
+        for target in [
+            "https://lucia.st/git/skuza/vodka/v0.7.6/14986/SHA256SUMS.txt",
+            "https://lucia.st/git/skuza/vodka/v0.7.7/16105/vodka-win64.zip",
+            "https://github.com/skuza-oss/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
+        ] {
+            assert!(!allowed_redirect(&previous, &url(target)), "{target}");
+        }
+    }
+
+    #[test]
+    fn mirror_attachment_is_terminal_and_cannot_serve_metadata_or_github() {
+        let attachment = url("https://lucia.st/git/skuza/vodka/v0.7.7/16108/SHA256SUMS.txt");
+        for original in [
+            "https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest",
+            "https://github.com/skuza-oss/vodka/releases/download/v0.7.7/SHA256SUMS.txt",
+        ] {
+            assert!(!allowed_redirect(&[url(original)], &attachment));
+        }
+        let mirror =
+            url("https://git.gtahub.st/skuza/vodka/releases/download/v0.7.7/SHA256SUMS.txt");
+        assert!(!allowed_redirect(&[mirror.clone(), attachment], &mirror));
     }
 
     /// Network: `cargo test -- --ignored mirror_release_is_usable`.
     #[test]
     #[ignore]
     fn mirror_release_is_usable() {
-        let info = check_source(Source::Mirror).expect("mirror answers");
+        let info = check().expect("mirror answers");
         assert_eq!(info.source, "git.gtahub.st");
         assert!(info.asset_url.as_deref().is_some_and(allowed_update_url));
         assert!(info.checksums_url.as_deref().is_some_and(allowed_update_url));
         println!("mirror latest v{} {:?}", info.latest_version, info.asset_url);
+
+        let client = http_client(Duration::from_secs(20)).unwrap();
+        let sums = client.get(info.checksums_url.unwrap()).send().unwrap();
+        assert!(sums.status().is_success());
+        let text = history::response_text(sums, 64 * 1024).unwrap();
+        assert!(parse_checksum(&text, ASSET_NAME).is_some());
+        let zip = client.head(info.asset_url.unwrap()).send().unwrap();
+        assert!(zip.status().is_success());
+        assert!(allowed_response_url(zip.url()));
     }
 }
