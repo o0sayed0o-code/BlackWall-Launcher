@@ -71,6 +71,7 @@ import { esc } from './ui'
 import { connectViews, type Page } from './views'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { mountAssistant, openAssistantDrawer, refreshAssistantUi } from './assistant'
 
 const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
   Play: { label: 'Play', icon: icons.play, page: playPage },
@@ -250,6 +251,7 @@ function updateChrome(): void {
   pages[state.tab].page.update?.()
   updateSyncPill()
   drawUpdateUi()
+  refreshAssistantUi()
 
   for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-process]')) {
     const kind = btn.dataset.process as ProcessKind
@@ -802,6 +804,9 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'close-palette':
       setPaletteOpen(false)
       break
+    case 'open-assistant':
+      openAssistantDrawer()
+      break
     case 'win-min':
       await getCurrentWindow().minimize()
       break
@@ -1110,6 +1115,7 @@ function mountShell(): void {
   app.onkeydown = event => {
     if ((event.target as Element).closest('#update-menu, #rail-update-btn, #update-banner, [data-action="previous-versions"]')) guardRepeat(event)
   }
+  mountAssistant()
 }
 
 function playBrandIntro(): void {
@@ -1128,6 +1134,7 @@ async function changeLanguage(value: string): Promise<void> {
   if (state.notice && !state.notice.error) state.notice = undefined
   state.paletteOpen = false
   mountShell()
+  refreshAssistantUi()
   renderPane()
   renderNotice()
   void syncWindowMaxState()

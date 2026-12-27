@@ -180,6 +180,15 @@ pub(crate) fn evaluate_config_fit(hw: &Hardware, config: &Config, settings: &Val
     evaluate(hw, config, settings, observed)
 }
 
+pub(crate) fn evaluate_with_observed(
+    hw: &Hardware,
+    config: &Config,
+    settings: &Values,
+    observed: i64,
+) -> ConfigFit {
+    evaluate(hw, config, settings, observed)
+}
+
 fn evaluate(hw: &Hardware, config: &Config, settings: &Values, observed: i64) -> ConfigFit {
     let mut values = settings.clone();
     #[cfg(target_os = "linux")]

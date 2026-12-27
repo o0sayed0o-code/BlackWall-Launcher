@@ -75,6 +75,17 @@ fn empty_config_has_the_windows_wire_defaults() {
         "language": "auto",
         "rememberWindowState": true,
         "theme": {"preset": "blackwall", "colors": {}},
+        "assistant": {
+            "enabled": true,
+            "liveMonitoring": true,
+            "inGameNotices": true,
+            "postSessionPopup": true,
+            "analysisMode": "live_and_post",
+            "defaultGoal": "balanced",
+            "llmModel": "qwen3-4b",
+            "llmModelPath": "",
+            "maxSessions": 20
+        },
         "paths": {
             "gameDir": "", "larpExe": "", "dataDir": "", "cacheDir": "",
             "bindings": "", "shaderReplace": "", "modsDir": ""

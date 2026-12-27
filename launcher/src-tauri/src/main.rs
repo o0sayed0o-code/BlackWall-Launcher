@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assistant;
 mod benchmark;
 mod bindings;
 mod brand;
@@ -54,6 +55,7 @@ struct Launcher {
     session: Arc<Mutex<quick_play::Session>>,
     runner: process::Runner,
     benchmark: Arc<benchmark::Control>,
+    assistant_llm: assistant::llm::SidecarGovernor,
 }
 
 impl Launcher {
@@ -68,6 +70,7 @@ impl Launcher {
             session: Arc::default(),
             runner: process::Runner::default(),
             benchmark: Arc::default(),
+            assistant_llm: assistant::llm::SidecarGovernor::default(),
         }
     }
 }
@@ -1063,6 +1066,7 @@ fn main() {
             }
             if matches!(event, WindowEvent::Destroyed) {
                 window.state::<Launcher>().benchmark.stop();
+                window.state::<Launcher>().assistant_llm.unload_for_gameplay();
             }
             window_state::event(window, event);
         })
@@ -1137,6 +1141,18 @@ fn main() {
             save_import::commands::check_save_folder,
             save_import::commands::import_save_slots,
             save_import::commands::open_saves_folder,
+            assistant::assistant_overview,
+            assistant::assistant_propose_plan,
+            assistant::assistant_apply_plan,
+            assistant::assistant_undo_last,
+            assistant::assistant_explain_setting,
+            assistant::assistant_chat,
+            assistant::assistant_download_model,
+            assistant::assistant_import_model,
+            assistant::assistant_clear_sessions,
+            assistant::assistant_clear_all_data,
+            assistant::assistant_unload_llm,
+            assistant::assistant_audit_log,
         ])
         .run(tauri::generate_context!())
         .expect("Black Wall Launcher failed to start");

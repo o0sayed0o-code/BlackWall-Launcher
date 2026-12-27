@@ -2,6 +2,18 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.3.0 (2026-12-28)
+
+1. **Offline Hybrid AI Assistant Backend (`launcher/src-tauri/src/assistant/`)**
+   - Added complete 9-module deterministic assistant backend (`contracts.rs`, `kb.rs`, `profile.rs`, `validator.rs`, `engine.rs`, `apply.rs`, `session_store.rs`, `observer.rs`, `llm.rs`, `mod.rs`) with 12 Tauri IPC commands and zero new Cargo dependencies (`--locked --offline`).
+   - Enforced strict separation of powers: only the deterministic Expert Engine and Fail-Closed Validator can propose or approve settings changes; optional local `llama-server` sidecar (`Qwen3-4B` / `Qwen3-1.7B`) is restricted to grammar-constrained tool calls and claim-verified explanations, and automatically unloads from RAM before gameplay starts.
+   - Added `LiveObserver` gated by `config.assistant.live_monitoring`, `ViceHook.log` heavy-mod frame-time parser, last-20 session retention (`sessions.json`), `AI Tuned` profile snapshots (`undo-stack.json`), and local audit logging (`audit-log.json`).
+
+2. **Draggable FAB, Slide-Out Assistant Drawer, `✦` Setting Explainer & Post-Session Recommendations Window (`launcher/src/assistant/`)**
+   - Added draggable FAB (`Alt+A`), 4-tab slide-out drawer (`Optimize`, `Monitor`, `Chat`, `Local AI`) with prominent Live Monitoring ON/OFF switch, inline `✦` setting explainer popovers, and the themed Post-Session Recommendations modal with per-item checkboxes, Apply Selected/All, `AI Tuned` profile toggle, and one-click Undo.
+   - Full Black Wall design-token theming across all light/dark presets and first-class bilingual Arabic (RTL) + English UI support.
+   - Preserved **0 edits** to `crates/larp-shader/**`, `crates/larp-gpu/src/shader_cache.rs`, `crates/larp-gpu/src/pipeline/**`, `shaders/replace/**`, and `apps/larp/build.rs`.
+
 ## v1.2.0 (2026-12-26)
 
 1. **GPU Stability, NVIDIA & Frame Generation Enhancements (Adapted from `recompdev/tequila v0.7.1`, GPL-3.0-or-later)**

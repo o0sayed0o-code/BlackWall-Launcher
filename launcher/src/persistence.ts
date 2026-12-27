@@ -71,6 +71,7 @@ function saveConfig(flashLabel?: string, edit?: ConfigEdit, retryEdit?: () => Pr
     snapshot.paths.gameDir = state.config.paths.gameDir
     snapshot.paths.shaderReplace = state.config.paths.shaderReplace
     if (state.config.linux) snapshot.linux = structuredClone(state.config.linux)
+    if (state.config.assistant) snapshot.assistant = structuredClone(state.config.assistant)
     snapshot.rememberWindowState = state.config.rememberWindowState
     if (edit?.key === 'rememberWindowState') snapshot.rememberWindowState = edit.value
     else if (edit?.key === 'linux') snapshot.linux = edit.value

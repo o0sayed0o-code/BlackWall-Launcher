@@ -682,6 +682,7 @@ function renderTitleSettingRow(def: Definition): string {
           ${!isRes && !titleSwitchOff[def.key] && (segmentedTitleControls[def.key] || isBinarySwitchDef(def))
             ? `<span class="setting-label">${tx(label)}</span>`
             : `<label class="setting-label" for="${id}">${tx(label)}</label>`}
+          ${state.config?.assistant?.enabled ? `<button type="button" class="bw-ai-explain-btn" data-ai-explain="${esc(def.key)}" aria-label="✦ ${esc(def.key)}" title="✦">✦</button>` : ''}
           <span class="mod-dot" title="${esc(t('Modified from default'))}"></span>
         </div>
         ${desc ? '<p class="setting-desc">' + tx(desc) + '</p>' : ''}
@@ -798,6 +799,7 @@ function renderLaunchFieldRow(field: LaunchFieldMeta, customControl?: string): s
           ${field.control === 'segmented'
             ? `<span class="setting-label">${tx(field.label)}</span>`
             : `<label class="setting-label" for="${id}">${tx(field.label)}</label>`}
+          ${state.config?.assistant?.enabled ? `<button type="button" class="bw-ai-explain-btn" data-ai-explain="${esc(field.key)}" aria-label="✦ ${esc(field.key)}" title="✦">✦</button>` : ''}
           <span class="mod-dot" title="${esc(t('Modified from default'))}"></span>
         </div>
         ${desc ? '<p class="setting-desc">' + tx(desc) + '</p>' : ''}

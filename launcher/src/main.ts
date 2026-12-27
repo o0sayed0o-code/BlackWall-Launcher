@@ -110,6 +110,8 @@ import './style.css'
 import './shell.css'
 import './redesign.css'
 import './brand-dawn.css'
+import { refreshAssistantUi, triggerExplainForKey } from './assistant'
+import { updateAssistantPref } from './assistant/controls-rows'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {
@@ -138,6 +140,10 @@ function wireEvents(): void {
     if (!button || (state.updateInstalling && !button.closest('.win-controls'))) return
 
     try {
+      if (button.dataset.aiExplain) {
+        triggerExplainForKey(button.dataset.aiExplain, button)
+        return
+      }
       if (button.dataset.rowReset !== undefined) document.querySelector<HTMLButtonElement>('.focused .revert-btn, .focused [data-clear-path]')?.click()
       else if (button.dataset.sub) selectSub(button.dataset.sub)
       else if (button.dataset.use) revealSetting(button.dataset.use)
@@ -286,6 +292,12 @@ function wireEvents(): void {
       void changeMods(() => setMod(action, checked))
     } else if (target.dataset.autoscroll && target instanceof HTMLInputElement) {
       setAutoScroll(target.checked)
+    } else if (target.dataset.assistantPref && target instanceof HTMLInputElement) {
+      const pref = target.dataset.assistantPref as 'enabled' | 'liveMonitoring' | 'postSessionPopup' | 'inGameNotices'
+      void updateAssistantPref(pref, target.checked, () => {
+        refreshAssistantUi()
+        if (state.tab === 'Settings') drawSettingsTabContent()
+      })
     } else if (target.dataset.launcher === 'rememberWindowState' && target instanceof HTMLInputElement) {
       void setWindowPreference(target).then(() => {
         if (state.tab !== 'Settings') return

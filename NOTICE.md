@@ -25,3 +25,5 @@ Black Wall is an independent rebranded distribution derived from the open-source
 | ab_glyph / ttf-parser | Apache-2.0 / MIT | Workspace dependency (`crates/larp-overlay`) |
 | Archivo Variable Font | SIL Open Font License 1.1 | `launcher/src/fonts/`, `crates/larp-overlay/` |
 | Tauri / Rust / TypeScript ecosystem | MIT / Apache-2.0 | `Cargo.lock`, `launcher/pnpm-lock.yaml` |
+| llama.cpp (optional local `llama-server` sidecar) | MIT | Optional user-installed sidecar (`launcher/src-tauri/src/assistant/llm.rs`) |
+| Qwen3-4B / Qwen3-1.7B GGUF (optional user-downloaded offline LLM weights) | Apache-2.0 | User-downloaded on demand into `%APPDATA%\app.blackwall.launcher\assistant\models\` |

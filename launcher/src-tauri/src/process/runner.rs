@@ -293,7 +293,26 @@ impl Runner {
                 kind == Kind::Play && config.launch.discord_rpc,
                 env!("CARGO_PKG_VERSION"),
             );
-            let result = runner.run(&ctx, first, &config, &root, nvidia, &mut output);
+            // M6 Resource Governor: ALWAYS unload local LLM before launching the game so
+            // 100% of system RAM and shared UMA VRAM is available to GTA VI.
+            if kind == Kind::Play {
+                output.app.state::<crate::Launcher>().assistant_llm.unload_for_gameplay();
+            }
+            let mut live_observer = (kind == Kind::Play && config.assistant.enabled).then(|| {
+                crate::assistant::observer::LiveObserver::new(
+                    config.assistant.live_monitoring,
+                    config.assistant.analysis_mode.clone(),
+                )
+            });
+            let result = runner.run(
+                &ctx,
+                first,
+                &config,
+                &root,
+                nvidia,
+                &mut output,
+                live_observer.as_mut(),
+            );
             drop(_discord);
             if kind == Kind::Play
                 && config.launch.auto_minimize
@@ -408,6 +427,22 @@ impl Runner {
                 crate::diagnostics::Outcome::Finished
             };
             output.history.lock().unwrap().end(attempt, outcome);
+            if kind == Kind::Play
+                && let Some(obs) = live_observer
+            {
+                let crashed = output.status.failed && !output.status.cancelled;
+                let crash_summary = crashed.then(|| message.clone());
+                crate::assistant::record_finished_session(
+                    &output.app,
+                    &base,
+                    &hardware,
+                    &config,
+                    &root,
+                    obs,
+                    crashed,
+                    crash_summary,
+                );
+            }
             operation.finish(output.status, message, |status| {
                 let _ = output.app.emit("process-status", status);
             });
@@ -423,6 +458,7 @@ impl Runner {
         root: &Path,
         nvidia: bool,
         output: &mut Output,
+        mut live_observer: Option<&mut crate::assistant::observer::LiveObserver>,
     ) -> Result<RunReport> {
         let kind = output.status.kind;
         if apply_truekeys_compat(
@@ -461,6 +497,7 @@ impl Runner {
             first,
             output,
             kind == Kind::Play && config.launch.auto_minimize,
+            live_observer.as_deref_mut(),
         )?;
         if kind == Kind::Profile
             && report.exit.code() == Some(2)
@@ -469,7 +506,7 @@ impl Runner {
             output.message("Applying NVIDIA shader profile (UAC prompt)…");
             if run_nvprofile_elevated(&config.paths.larp_exe, root) {
                 let recheck = planned(ctx, config, root, kind, false)?;
-                return self.execute(recheck, output, false);
+                return self.execute(recheck, output, false, None);
             }
         }
         if self.should_translate(kind, &report, &config.launch.prepare_mode)? {
@@ -479,7 +516,7 @@ impl Runner {
             output.note("This runtime uses translate. Compatibility mode may leave the gameplay cache unchanged.");
             self.check_cancelled()?;
             let fallback = planned(ctx, config, root, kind, true)?;
-            let mut report = self.execute(fallback, output, false)?;
+            let mut report = self.execute(fallback, output, false, None)?;
             report.compatibility_mode = true;
             return Ok(report);
         }
@@ -514,6 +551,7 @@ impl Runner {
         command: Command,
         output: &mut Output,
         minimize_window: bool,
+        mut live_observer: Option<&mut crate::assistant::observer::LiveObserver>,
     ) -> Result<RunReport> {
         self.check_cancelled()?;
         let started = SystemTime::now()
@@ -605,6 +643,9 @@ impl Runner {
                     }
                 }
                 diagnostics.observe(output.status.kind, line, &lower);
+                if let Some(obs) = live_observer.as_deref_mut() {
+                    obs.observe_line(&line.text);
+                }
                 if crate::platform::WRAPPED && output.status.kind == Kind::Shaders {
                     if log_file.is_none()
                         && let Some(path) = line.text.strip_prefix("Black Wall log: ")

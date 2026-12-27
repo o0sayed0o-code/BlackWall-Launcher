@@ -135,6 +135,274 @@ export interface Config {
   profiles: Record<string, { launch: LaunchOptions; settings: Values }>
   theme: Theme
   language: Language
+  assistant?: AssistantSettings
+}
+
+export type AssistantGoal = 'max-smoothness' | 'balanced' | 'visual-quality' | 'handheld'
+export type AssistantTarget = 'settings-ini' | 'launch-option'
+export type AssistantRisk = 'safe' | 'caution' | 'experimental'
+export type AssistantSeverity = 'info' | 'warn' | 'error'
+
+export interface AssistantSettings {
+  enabled: boolean
+  liveMonitoring: boolean
+  inGameNotices: boolean
+  postSessionPopup: boolean
+  analysisMode: 'live_and_post' | 'post_only'
+  defaultGoal: AssistantGoal
+  fabX?: number | null
+  fabY?: number | null
+  llmModel: string
+  llmModelPath: string
+  maxSessions: number
+}
+
+export interface EffectVector {
+  fps: number
+  vram: number
+  cpu: number
+  quality: number
+  latency: number
+}
+
+export interface EffectCard {
+  key: string
+  target: AssistantTarget
+  page: string
+  label: string
+  choices: string[]
+  defaultValue: string
+  requiresRestart: boolean
+  tunableByAssistant: boolean
+  risk: AssistantRisk
+  requiresVendor: 'any' | 'nvidia' | 'amd' | 'intel'
+  effects: EffectVector
+  summaryEn: string
+  summaryAr: string
+  whenToChangeEn: string
+  whenToChangeAr: string
+}
+
+export interface EvidenceItem {
+  timestamp: number
+  metric: string
+  value: string
+  limit?: string
+}
+
+export interface AssistantFinding {
+  id: string
+  severity: AssistantSeverity
+  confidence: number
+  titleEn: string
+  titleAr: string
+  detailEn: string
+  detailAr: string
+  evidence: EvidenceItem[]
+  relatedSettings: string[]
+  modName?: string
+  sessionId?: string
+}
+
+export interface SettingChange {
+  key: string
+  label: string
+  target: AssistantTarget
+  from: string
+  to: string
+  reasonId: string
+  reasonEn: string
+  reasonAr: string
+  effect: EffectVector
+  requiresRestart: boolean
+  risk: AssistantRisk
+}
+
+export interface FitSummary {
+  beforeVerdict: string
+  afterVerdict: string
+  beforeGb: number
+  afterGb: number
+  budgetGb: number
+}
+
+export interface PlanAlternative {
+  kind: string
+  goal: AssistantGoal
+  labelEn: string
+  labelAr: string
+  estimatedVramGb: number
+  changeCount: number
+  verdict: string
+}
+
+export interface PlanAdvisory {
+  id: string
+  severity: AssistantSeverity
+  textEn: string
+  textAr: string
+  modName?: string
+}
+
+export interface PlanProposal {
+  schema: number
+  planId: string
+  goal: AssistantGoal
+  goalLabelEn: string
+  goalLabelAr: string
+  deviceLabel: string
+  formFactor: string
+  changes: SettingChange[]
+  fit: FitSummary
+  confidence: number
+  risk: AssistantRisk
+  alternatives: PlanAlternative[]
+  advisories: PlanAdvisory[]
+  findingsUsed: string[]
+  planHash: string
+  createdAt: number
+}
+
+export interface DeviceProfile {
+  formFactor: 'desktop' | 'laptop' | 'handheld'
+  formFactorEn: string
+  formFactorAr: string
+  vendor: 'nvidia' | 'amd' | 'intel' | 'unknown'
+  arch: string
+  gpuName: string
+  gpuTier: number
+  vramGb: number
+  effectiveVramBudgetGb: number
+  systemRamGb: number
+  isUmaApu: boolean
+  logicalCores: number
+  displayWidth: number
+  displayHeight: number
+  driverLabel: string
+  recommendedGoal: AssistantGoal
+  recommendedLlmModel: string
+  supportsDlss: boolean
+  supportsRr: boolean
+  supportsDlssFg: boolean
+  supportsDlssMfg: boolean
+  supportsFsrFg: boolean
+  supportsReflex: boolean
+  supportsInt8Rr: boolean
+}
+
+export interface SessionMetrics {
+  durationSecs: number
+  avgFps: number | null
+  p50Fps: number | null
+  p1LowFps: number | null
+  avgFrameMs: number | null
+  p99FrameMs: number | null
+  vramPeakMb: number | null
+  vramBudgetMb: number | null
+  maxVramPressure: number
+  stutterSpikes: number
+  crashed: boolean
+  crashSummary: string | null
+}
+
+export interface SessionRecord {
+  id: string
+  startedAt: number
+  endedAt: number
+  durationSecs: number
+  liveMonitored: boolean
+  analysisMode: string
+  metrics: SessionMetrics
+  findings: AssistantFinding[]
+  recommendedPlan?: PlanProposal
+  dismissed: boolean
+}
+
+export interface ModelCatalogState {
+  id: string
+  name: string
+  license: string
+  sizeGb: number
+  minRamGb: number
+  installed: boolean
+  path: string | null
+  summaryEn: string
+  summaryAr: string
+}
+
+export interface ModelStatus {
+  activeModelId: string
+  recommendedModelId: string
+  installedPath: string | null
+  installedSizeMb: number | null
+  sidecarBinaryFound: boolean
+  sidecarRunning: boolean
+  mode: 'sidecar_llm' | 'deterministic_offline'
+  catalog: ModelCatalogState[]
+}
+
+export interface ModelDownloadProgress {
+  modelId: string
+  downloadedBytes: number
+  totalBytes: number | null
+  stage: 'downloading' | 'verifying' | 'done' | 'error'
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  text: string
+  source: 'local_llm' | 'grounded_engine'
+  proposal?: PlanProposal
+  citedKeys: string[]
+  verified: boolean
+  timestamp: number
+}
+
+export interface AssistantOverview {
+  profile: DeviceProfile
+  modelStatus: ModelStatus
+  sessions: SessionRecord[]
+  canUndo: boolean
+  auditCount: number
+  kbCount: number
+}
+
+export interface ApplyRequest {
+  planId: string
+  planHash: string
+  goal: AssistantGoal
+  selectedKeys: string[]
+  changes: SettingChange[]
+  asNewProfile: boolean
+  profileName?: string
+}
+
+export interface ApplyOutcome {
+  snapshotId: string
+  activeProfile: string
+  appliedCount: number
+  config: Config
+  values: Values
+  canUndo: boolean
+}
+
+export interface UndoOutcome {
+  restoredSnapshotId: string
+  activeProfile: string
+  config: Config
+  values: Values
+  canUndo: boolean
+}
+
+export interface AuditEntry {
+  id: string
+  timestamp: number
+  action: string
+  planId: string
+  goal: AssistantGoal
+  profileName: string
+  changeCount: number
+  summary: string[]
 }
 
 export interface Definition {

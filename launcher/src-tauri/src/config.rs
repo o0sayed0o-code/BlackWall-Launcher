@@ -352,6 +352,8 @@ pub struct Config {
     pub language: String,
     #[serde(rename = "rememberWindowState")]
     pub remember_window_state: bool,
+    #[serde(default)]
+    pub assistant: crate::assistant::contracts::AssistantSettings,
 }
 
 impl Default for Config {
@@ -367,6 +369,7 @@ impl Default for Config {
             theme: Theme::default(),
             language: default_language(),
             remember_window_state: true,
+            assistant: crate::assistant::contracts::AssistantSettings::default(),
         }
     }
 }

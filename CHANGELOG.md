@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.0 - Black Wall v1.3.0 (Offline Hybrid AI Assistant, Live Observer & Post-Session Recommendations)
+
+**Upgrading from Black Wall v1.2.0 to v1.3.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).
+
+### Offline Hybrid AI Assistant (Zero Cloud API Keys · Strict Separation of Powers)
+
+- **Deterministic Rust Expert Engine & Strict Fail-Closed Validator:** Automatically profiles your GPU, VRAM budget, UMA/shared RAM, CPU threads, display resolution, and form factor (**Desktop / Laptop / Handheld** such as Lenovo Legion Go & ROG Ally) to generate hardware-verified plans across 4 goals (**Handheld / Battery**, **Balanced**, **Max Smoothness**, **Visual Quality**). Every change passes 9 hard guardrails (allowlist/denylist, valid choice membership, vendor hardware gates, cross-setting dependencies, authoritative `budget::evaluate_with_observed` VRAM check, and SHA-256 plan hash) with **0% hallucination**.
+- **Complete Grounded Knowledge Base (`276` indexed entries):** Auto-derived directly from all 262 game settings (`SETTINGS`) plus 14 tunable launcher options and a 14-entry diagnostic issue catalog, with bilingual Arabic & English explanations and visual impact vectors (`FPS`, `VRAM`, `CPU`, `Quality`, `Latency`) accessible from the inline `✦` button on every setting row.
+- **Preview Diff, Per-Item Selection, `AI Tuned` Profile & Exact Undo:** Every recommendation displays a clear `Before → After` diff with individual checkboxes, optional dedicated **`AI Tuned`** profile creation (leaving your current profile untouched), one-click **Undo** snapshot restoration, and a local audit log.
+
+### Always-On Gameplay Observer & Post-Session Recommendations Window
+
+- **Live Monitoring ON/OFF Toggle (`وضع المراقبة أثناء اللعب`):** Toggle live gameplay monitoring directly from the Assistant drawer header or **Settings → Launcher → AI Assistant (Offline)**. Tracks FPS, 1% Low, stutter spikes, VRAM OOM/pressure, DXGI hangs, pagefile pressure, runtime pipeline stalls, thermal FPS drift, and `mods/ViceHook.log` heavy-mod frame costs with zero LLM overhead during gameplay.
+- **Post-Session Recommendation Window (`نافذة التوصيات بعد انتهاء اللعب`):** Automatically appears briefly after a gameplay session ends, fully matched to your active Black Wall color theme (dark or light) and language/RTL direction, letting you inspect recorded metrics/findings and enable/disable individual tweaks or apply all with `AI Tuned` save and Undo.
+- **Local Session History:** Retains the last **20 gameplay sessions** locally with one-click history clearing and a full privacy delete-all switch.
+
+### Draggable Floating Button & Optional Local Qwen3 LLM Sidecar
+
+- **Draggable Floating Action Button (`✦`):** Accessible across all launcher tabs (plus `Alt+A`), draggable with mouse or touch, remembers position safely above the bottom action bar, and displays unread recommendation badges and a live-monitoring status dot.
+- **Optional Offline Local LLM (`Qwen3-4B` default / `Qwen3-1.7B` light):** Supports user-initiated download or local `.gguf` import via a loopback-only authenticated `llama-server` sidecar with grammar-constrained JSON tool calling, claim verification, and automatic RAM unload before gameplay begins. No model is pre-downloaded automatically; the Deterministic Expert Engine works immediately offline out of the box.
+
 ## 1.2.0 - Black Wall v1.2.0 (NVIDIA Stability, Crash Guards, Visual Identity & Opt-In Features)
 
 **Upgrading from Black Wall v1.1.0 to v1.2.0.** Keep your saves and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).

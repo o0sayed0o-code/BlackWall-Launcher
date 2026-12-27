@@ -15,6 +15,7 @@ import { esc } from '../../ui'
 import { renderKeybindsTab } from '../keybinds'
 import { renderRemapNote, renderRemapRow } from '../remap'
 import { renderLauncherRows } from '../settings-launcher-rows'
+import { renderAssistantLauncherSection } from '../../assistant/controls-rows'
 import { renderPresetRow, consoleField, renderConsoleProfileControl } from './presets'
 import type { Section } from './sections'
 
@@ -148,6 +149,7 @@ export function renderSection(section: Section, filtering: boolean): string {
     case 'launcher':
       return renderAppearanceSection() +
         group('Behavior', fields(['autoMinimize', 'autoRuntimes', 'discordRpc']) + renderLauncherRows() + renderSubviewLink('version')) +
+        renderAssistantLauncherSection() +
         group('Folders', gameTabPathKeys.map(renderPathSettingRow).join('')) +
         (state.boot?.platform?.runnerChoices.length ? renderPins() : '')
     case 'version':

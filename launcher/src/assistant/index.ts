@@ -1,0 +1,476 @@
+import './assistant.css'
+import { isTauri } from '@tauri-apps/api/core'
+import { getLanguage } from '../i18n'
+import { saveConfig } from '../persistence'
+import { state } from '../state'
+import type { AssistantGoal, PlanProposal } from '../types'
+import {
+  applyPlan,
+  clearAllAssistantData,
+  clearSessions,
+  downloadModel,
+  fetchAssistantOverview,
+  importModel,
+  listenAssistantEvents,
+  pickLocalGgufFile,
+  proposePlan,
+  sendAssistantChat,
+  undoLastApply,
+  unloadLlm,
+} from './api'
+import { aiStr } from './copy'
+import { closeSettingExplain, openSettingExplain, positionExplainPopover, renderExplainPopover } from './explain'
+import { applyFabPosition, renderFab, wireFabDragging } from './fab'
+import { renderAssistantDrawer } from './panel'
+import { renderRecommendModal } from './recommend'
+import { aiStore, ensureAssistantConfig, type AssistantTab } from './store'
+
+let rootEl: HTMLDivElement | null = null
+let mounted = false
+
+function ensureRoot(): HTMLDivElement {
+  if (rootEl && document.body.contains(rootEl)) return rootEl
+  const existing = document.getElementById('bw-ai-root') as HTMLDivElement | null
+  if (existing) {
+    rootEl = existing
+    return rootEl
+  }
+  const div = document.createElement('div')
+  div.id = 'bw-ai-root'
+  document.body.append(div)
+  rootEl = div
+  return div
+}
+
+export function refreshAssistantUi(): void {
+  if (!state.config) return
+  const host = ensureRoot()
+  const input = document.getElementById('bw-ai-chat-input') as HTMLInputElement | null
+  const hadChatFocus = input !== null && document.activeElement === input
+  const drawerBody = document.getElementById('bw-ai-drawer-body')
+  const prevScrollTop = drawerBody?.scrollTop ?? 0
+  if (input) aiStore.chatDraft = input.value
+
+  host.innerHTML = renderFab() + renderAssistantDrawer() + renderRecommendModal() + renderExplainPopover()
+  applyFabPosition()
+  positionExplainPopover()
+
+  const nextBody = document.getElementById('bw-ai-drawer-body')
+  if (nextBody && prevScrollTop > 0) nextBody.scrollTop = prevScrollTop
+
+  if (hadChatFocus) {
+    const nextInput = document.getElementById('bw-ai-chat-input') as HTMLInputElement | null
+    if (nextInput) {
+      nextInput.focus()
+      nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length)
+    }
+  }
+}
+
+export async function refreshOverview(autoAnalyze = false): Promise<void> {
+  if (!isTauri() || !state.config) return
+  aiStore.loadingOverview = true
+  try {
+    const ov = await fetchAssistantOverview(state.config)
+    aiStore.overview = ov
+    if (!aiStore.proposal) {
+      aiStore.goal = ov.profile.recommendedGoal
+    }
+    if (autoAnalyze && !aiStore.proposal) {
+      const plan = await proposePlan(state.config, aiStore.goal)
+      aiStore.setProposal(plan)
+    }
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.loadingOverview = false
+    refreshAssistantUi()
+  }
+}
+
+export function openAssistantDrawer(tab?: AssistantTab): void {
+  if (tab) aiStore.activeTab = tab
+  aiStore.drawerOpen = true
+  aiStore.banner = null
+  refreshAssistantUi()
+  void refreshOverview(!aiStore.proposal)
+}
+
+export function closeAssistantOverlays(): boolean {
+  if (aiStore.explainKey) {
+    closeSettingExplain(refreshAssistantUi)
+    return true
+  }
+  if (aiStore.recommendOpen) {
+    aiStore.recommendOpen = false
+    refreshAssistantUi()
+    return true
+  }
+  if (aiStore.drawerOpen) {
+    aiStore.drawerOpen = false
+    refreshAssistantUi()
+    return true
+  }
+  return false
+}
+
+export function triggerExplainForKey(key: string, anchor: HTMLElement): void {
+  void openSettingExplain(key, anchor, refreshAssistantUi)
+}
+
+async function runAnalyze(goal: AssistantGoal): Promise<void> {
+  if (!state.config) return
+  aiStore.goal = goal
+  aiStore.busyAction = 'analyze'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const plan = await proposePlan(state.config, goal)
+    aiStore.setProposal(plan)
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function runApply(plan: PlanProposal, selected: Set<string>, asNewProfile: boolean, selectAll = false): Promise<void> {
+  if (!state.config) return
+  const keys = selectAll ? plan.changes.map(c => c.key) : plan.changes.map(c => c.key).filter(k => selected.has(k))
+  if (!keys.length) return
+  aiStore.busyAction = 'apply'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const outcome = await applyPlan(state.config, {
+      planId: plan.planId,
+      planHash: plan.planHash,
+      goal: plan.goal,
+      selectedKeys: keys,
+      changes: plan.changes,
+      asNewProfile,
+      profileName: asNewProfile ? 'AI Tuned' : undefined,
+    })
+    aiStore.syncAfterApplyOrUndo(outcome)
+    aiStore.banner = {
+      text: aiStr('appliedToast', outcome.appliedCount, outcome.activeProfile),
+      kind: 'ok',
+    }
+    // Refresh proposed diff against the newly applied settings
+    if (aiStore.drawerOpen && aiStore.activeTab === 'optimize') {
+      const updated = await proposePlan(state.config, aiStore.goal).catch(() => null)
+      if (updated) aiStore.setProposal(updated)
+    }
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function runUndo(): Promise<void> {
+  if (!state.config) return
+  aiStore.busyAction = 'undo'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const outcome = await undoLastApply(state.config)
+    aiStore.syncAfterApplyOrUndo(outcome)
+    aiStore.banner = { text: aiStr('undoneToast', outcome.activeProfile), kind: 'ok' }
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function submitChat(promptText: string): Promise<void> {
+  const text = promptText.trim()
+  if (!text || !state.config || aiStore.chatBusy) return
+  aiStore.messages.push({
+    role: 'user',
+    text,
+    source: 'grounded_engine',
+    citedKeys: [],
+    verified: true,
+    timestamp: Math.floor(Date.now() / 1000),
+  })
+  aiStore.chatDraft = ''
+  aiStore.chatBusy = true
+  refreshAssistantUi()
+  try {
+    const reply = await sendAssistantChat(state.config, text, getLanguage())
+    aiStore.messages.push(reply)
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.chatBusy = false
+    refreshAssistantUi()
+    const feed = document.getElementById('bw-ai-chat-feed')
+    if (feed) feed.scrollTop = feed.scrollHeight
+  }
+}
+
+function wireAssistantDomEvents(host: HTMLDivElement): void {
+  host.addEventListener('click', async event => {
+    const target = event.target as HTMLElement
+    const tabBtn = target.closest<HTMLButtonElement>('[data-ai-tab]')
+    if (tabBtn?.dataset.aiTab) {
+      aiStore.activeTab = tabBtn.dataset.aiTab as AssistantTab
+      aiStore.banner = null
+      refreshAssistantUi()
+      if (aiStore.activeTab === 'monitor' || aiStore.activeTab === 'model') void refreshOverview(false)
+      return
+    }
+
+    const actionEl = target.closest<HTMLElement>('[data-ai-action]')
+    if (!actionEl) return
+    const action = actionEl.dataset.aiAction
+
+    switch (action) {
+      case 'close-drawer':
+        aiStore.drawerOpen = false
+        refreshAssistantUi()
+        break
+      case 'close-recommend':
+        aiStore.recommendOpen = false
+        refreshAssistantUi()
+        break
+      case 'close-explain':
+        closeSettingExplain(refreshAssistantUi)
+        break
+      case 'ask-setting': {
+        const key = actionEl.dataset.aiKey
+        closeSettingExplain(refreshAssistantUi)
+        openAssistantDrawer('chat')
+        if (key) {
+          const prompt = getLanguage() === 'ar' ? `اشرح لي إعداد ${key}` : `Explain ${key}`
+          void submitChat(prompt)
+        }
+        break
+      }
+      case 'pick-goal': {
+        const goal = actionEl.dataset.aiGoal as AssistantGoal | undefined
+        if (goal) await runAnalyze(goal)
+        break
+      }
+      case 'analyze-now':
+        await runAnalyze(aiStore.goal)
+        break
+      case 'select-all':
+      case 'select-none': {
+        const scope = actionEl.dataset.aiScope
+        const plan = scope === 'modal' ? aiStore.recommendSession?.recommendedPlan : aiStore.proposal
+        const set = scope === 'modal' ? aiStore.recommendSelectedKeys : aiStore.selectedKeys
+        set.clear()
+        if (action === 'select-all' && plan) {
+          for (const c of plan.changes) set.add(c.key)
+        }
+        refreshAssistantUi()
+        break
+      }
+      case 'apply-drawer-selected':
+        if (aiStore.proposal) await runApply(aiStore.proposal, aiStore.selectedKeys, aiStore.asNewProfile, false)
+        break
+      case 'apply-drawer-all':
+        if (aiStore.proposal) await runApply(aiStore.proposal, aiStore.selectedKeys, aiStore.asNewProfile, true)
+        break
+      case 'apply-modal-selected':
+        if (aiStore.recommendSession?.recommendedPlan) {
+          await runApply(aiStore.recommendSession.recommendedPlan, aiStore.recommendSelectedKeys, aiStore.recommendAsNewProfile, false)
+        }
+        break
+      case 'apply-modal-all':
+        if (aiStore.recommendSession?.recommendedPlan) {
+          await runApply(aiStore.recommendSession.recommendedPlan, aiStore.recommendSelectedKeys, aiStore.recommendAsNewProfile, true)
+        }
+        break
+      case 'undo-last':
+        await runUndo()
+        break
+      case 'open-session-rec': {
+        const id = actionEl.dataset.aiSession
+        const session = aiStore.overview?.sessions.find(s => s.id === id)
+        if (session) {
+          aiStore.drawerOpen = false
+          aiStore.openRecommendation(session)
+          refreshAssistantUi()
+        }
+        break
+      }
+      case 'clear-sessions':
+        await clearSessions().catch(err => { aiStore.banner = { text: String(err), kind: 'error' } })
+        aiStore.banner = { text: aiStr('clearedSessionsToast'), kind: 'ok' }
+        await refreshOverview(false)
+        break
+      case 'quick-chat': {
+        const prompt = actionEl.dataset.aiPrompt
+        if (prompt) void submitChat(prompt)
+        break
+      }
+      case 'load-chat-plan': {
+        const idx = Number(actionEl.dataset.aiMsg)
+        const plan = aiStore.messages[idx]?.proposal
+        if (plan) {
+          aiStore.goal = plan.goal
+          aiStore.setProposal(plan)
+          aiStore.activeTab = 'optimize'
+          refreshAssistantUi()
+        }
+        break
+      }
+      case 'download-model': {
+        const modelId = actionEl.dataset.aiModel
+        if (!modelId || aiStore.downloadingModelId) return
+        aiStore.downloadingModelId = modelId
+        aiStore.modelProgress = { modelId, downloadedBytes: 0, totalBytes: null, stage: 'downloading' }
+        aiStore.banner = null
+        refreshAssistantUi()
+        try {
+          await downloadModel(modelId)
+          aiStore.banner = { text: aiStr('modelDownloadedToast'), kind: 'ok' }
+        } catch (err) {
+          aiStore.banner = { text: String(err), kind: 'error' }
+        } finally {
+          aiStore.downloadingModelId = null
+          aiStore.modelProgress = null
+          await refreshOverview(false)
+        }
+        break
+      }
+      case 'import-model': {
+        const picked = await pickLocalGgufFile().catch(() => null)
+        if (!picked || !state.config) return
+        try {
+          const updated = await importModel(state.config, picked)
+          state.config = updated
+          ensureAssistantConfig(state.config)
+          aiStore.banner = { text: aiStr('modelImportedToast'), kind: 'ok' }
+          await refreshOverview(false)
+        } catch (err) {
+          aiStore.banner = { text: String(err), kind: 'error' }
+          refreshAssistantUi()
+        }
+        break
+      }
+      case 'unload-llm':
+        await unloadLlm().catch(() => undefined)
+        await refreshOverview(false)
+        break
+      case 'delete-all-data':
+        await clearAllAssistantData().catch(err => { aiStore.banner = { text: String(err), kind: 'error' } })
+        aiStore.messages = []
+        aiStore.setProposal(null)
+        aiStore.banner = { text: aiStr('deleteAllConfirm'), kind: 'ok' }
+        await refreshOverview(false)
+        break
+    }
+  })
+
+  host.addEventListener('change', event => {
+    const el = event.target as HTMLInputElement | HTMLSelectElement
+    if (el instanceof HTMLInputElement && el.dataset.aiCheck) {
+      const key = el.dataset.aiCheck
+      const set = el.dataset.aiScope === 'modal' ? aiStore.recommendSelectedKeys : aiStore.selectedKeys
+      if (el.checked) set.add(key)
+      else set.delete(key)
+      refreshAssistantUi()
+      return
+    }
+    if (el instanceof HTMLInputElement && el.dataset.aiProfileToggle) {
+      if (el.dataset.aiProfileToggle === 'modal') aiStore.recommendAsNewProfile = el.checked
+      else aiStore.asNewProfile = el.checked
+      return
+    }
+    if (el instanceof HTMLInputElement && el.dataset.aiPref) {
+      const cfg = ensureAssistantConfig(state.config)
+      const pref = el.dataset.aiPref as 'liveMonitoring' | 'postSessionPopup' | 'inGameNotices'
+      cfg[pref] = el.checked
+      refreshAssistantUi()
+      void saveConfig().catch(() => undefined)
+      return
+    }
+    if (el instanceof HTMLSelectElement && el.dataset.aiSelect === 'analysisMode') {
+      const cfg = ensureAssistantConfig(state.config)
+      cfg.analysisMode = el.value === 'post_only' ? 'post_only' : 'live_and_post'
+      refreshAssistantUi()
+      void saveConfig().catch(() => undefined)
+    }
+  })
+
+  host.addEventListener('submit', event => {
+    const form = event.target as HTMLFormElement
+    if (form.id !== 'bw-ai-chat-form') return
+    event.preventDefault()
+    const input = document.getElementById('bw-ai-chat-input') as HTMLInputElement | null
+    if (input) void submitChat(input.value)
+  })
+}
+
+export function mountAssistant(): void {
+  ensureAssistantConfig(state.config)
+  const host = ensureRoot()
+  if (!mounted) {
+    mounted = true
+    wireAssistantDomEvents(host)
+    wireFabDragging(() => {
+      if (aiStore.drawerOpen) {
+        aiStore.drawerOpen = false
+        refreshAssistantUi()
+      } else {
+        openAssistantDrawer()
+      }
+    })
+    document.addEventListener('keydown', event => {
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'a') {
+        const cfg = ensureAssistantConfig(state.config)
+        if (!cfg.enabled) return
+        event.preventDefault()
+        if (aiStore.drawerOpen) {
+          aiStore.drawerOpen = false
+          refreshAssistantUi()
+        } else {
+          openAssistantDrawer()
+        }
+        return
+      }
+      if (event.key === 'Escape') {
+        if (closeAssistantOverlays()) {
+          event.preventDefault()
+        }
+      }
+    })
+    document.addEventListener('click', event => {
+      const target = event.target as HTMLElement | null
+      if (!aiStore.explainKey || !target) return
+      if (!target.closest('#bw-ai-explain-popover') && !target.closest('[data-ai-explain]')) {
+        closeSettingExplain(refreshAssistantUi)
+      }
+    })
+    void listenAssistantEvents({
+      onSessionComplete: record => {
+        const cfg = ensureAssistantConfig(state.config)
+        if (!cfg.enabled) return
+        if (aiStore.overview) {
+          aiStore.overview.sessions = [...aiStore.overview.sessions, record].slice(-cfg.maxSessions)
+        }
+        const hasUseful = record.findings.length > 0 || (record.recommendedPlan?.changes.length ?? 0) > 0
+        if (cfg.postSessionPopup && hasUseful) {
+          aiStore.openRecommendation(record)
+          refreshAssistantUi()
+        } else if (hasUseful) {
+          aiStore.unreadRecommendCount += 1
+          refreshAssistantUi()
+        }
+      },
+      onModelProgress: progress => {
+        aiStore.modelProgress = progress
+        refreshAssistantUi()
+      },
+    })
+  }
+  refreshAssistantUi()
+}
