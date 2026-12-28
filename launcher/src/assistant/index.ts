@@ -9,6 +9,7 @@ import {
   clearAllAssistantData,
   clearSessions,
   downloadModel,
+  downloadSidecar,
   fetchAssistantOverview,
   importModel,
   listenAssistantEvents,
@@ -74,10 +75,11 @@ export async function refreshOverview(autoAnalyze = false): Promise<void> {
     const ov = await fetchAssistantOverview(state.config)
     aiStore.overview = ov
     if (!aiStore.proposal) {
-      aiStore.goal = ov.profile.recommendedGoal
+      const cfg = ensureAssistantConfig(state.config)
+      aiStore.goal = cfg.goalOverridden ? cfg.defaultGoal : ov.profile.recommendedGoal
     }
     if (autoAnalyze && !aiStore.proposal) {
-      const plan = await proposePlan(state.config, aiStore.goal)
+      const plan = await proposePlan(state.config, aiStore.goal, false)
       aiStore.setProposal(plan)
     }
   } catch (err) {
@@ -118,14 +120,14 @@ export function triggerExplainForKey(key: string, anchor: HTMLElement): void {
   void openSettingExplain(key, anchor, refreshAssistantUi)
 }
 
-async function runAnalyze(goal: AssistantGoal): Promise<void> {
+async function runAnalyze(goal: AssistantGoal, explicit = false): Promise<void> {
   if (!state.config) return
   aiStore.goal = goal
   aiStore.busyAction = 'analyze'
   aiStore.banner = null
   refreshAssistantUi()
   try {
-    const plan = await proposePlan(state.config, goal)
+    const plan = await proposePlan(state.config, goal, explicit)
     aiStore.setProposal(plan)
   } catch (err) {
     aiStore.banner = { text: String(err), kind: 'error' }
@@ -254,11 +256,17 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
       }
       case 'pick-goal': {
         const goal = actionEl.dataset.aiGoal as AssistantGoal | undefined
-        if (goal) await runAnalyze(goal)
+        if (goal) {
+          const cfg = ensureAssistantConfig(state.config)
+          cfg.defaultGoal = goal
+          cfg.goalOverridden = true
+          void saveConfig().catch(() => undefined)
+          await runAnalyze(goal, true)
+        }
         break
       }
       case 'analyze-now':
-        await runAnalyze(aiStore.goal)
+        await runAnalyze(aiStore.goal, false)
         break
       case 'select-all':
       case 'select-none': {
@@ -319,6 +327,24 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
           aiStore.setProposal(plan)
           aiStore.activeTab = 'optimize'
           refreshAssistantUi()
+        }
+        break
+      }
+      case 'download-sidecar': {
+        if (aiStore.downloadingModelId) return
+        aiStore.downloadingModelId = 'llama-server'
+        aiStore.modelProgress = { modelId: 'llama-server', downloadedBytes: 0, totalBytes: null, stage: 'downloading' }
+        aiStore.banner = null
+        refreshAssistantUi()
+        try {
+          await downloadSidecar()
+          aiStore.banner = { text: aiStr('sidecarDownloadedToast'), kind: 'ok' }
+        } catch (err) {
+          aiStore.banner = { text: String(err), kind: 'error' }
+        } finally {
+          aiStore.downloadingModelId = null
+          aiStore.modelProgress = null
+          await refreshOverview(false)
         }
         break
       }

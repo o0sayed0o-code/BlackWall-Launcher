@@ -1148,6 +1148,7 @@ fn main() {
             assistant::assistant_explain_setting,
             assistant::assistant_chat,
             assistant::assistant_download_model,
+            assistant::assistant_download_sidecar,
             assistant::assistant_import_model,
             assistant::assistant_clear_sessions,
             assistant::assistant_clear_all_data,

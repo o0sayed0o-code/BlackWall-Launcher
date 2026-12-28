@@ -19,6 +19,7 @@ function renderOptimizeTab(): string {
   const plan = aiStore.proposal
   const busy = aiStore.busyAction !== null
   const selectedCount = plan ? plan.changes.filter(c => aiStore.selectedKeys.has(c.key)).length : 0
+  const latestSessionFindings = ov?.sessions?.length ? ov.sessions[ov.sessions.length - 1].findings.length : 0
 
   const goals: readonly [AssistantGoal, string, string][] = [
     ['handheld', aiStr('goalHandheld'), aiStr('goalHandheldNote')],
@@ -60,7 +61,7 @@ function renderOptimizeTab(): string {
         <span class="bw-ai-pill">${aiEsc('confidenceLabel', Math.round(plan.confidence * 100))} · ${esc(riskText(plan.risk))}</span>
       </div>
       ${renderVramBar(plan)}
-      ${renderDiffChecklist(plan, aiStore.selectedKeys, 'drawer')}
+      ${renderDiffChecklist(plan, aiStore.selectedKeys, 'drawer', latestSessionFindings > 0)}
       ${plan.changes.length > 0 ? `
         <label class="bw-ai-check-row">
           <input type="checkbox" data-ai-profile-toggle="drawer"${aiStore.asNewProfile ? ' checked' : ''}>
@@ -230,6 +231,7 @@ function renderModelTab(): string {
   const pct = prog && prog.totalBytes && prog.totalBytes > 0
     ? Math.min(100, Math.round((prog.downloadedBytes / prog.totalBytes) * 100))
     : 0
+  const isDownloadingSidecar = aiStore.downloadingModelId === 'llama-server'
 
   return `
     <div class="bw-ai-card">
@@ -243,7 +245,23 @@ function renderModelTab(): string {
       <div class="bw-ai-spec">
         <div class="bw-ai-spec-k">${aiEsc('sidecarStatusLabel')}</div>
         <div class="bw-ai-spec-v">${ms?.sidecarBinaryFound ? aiEsc('sidecarFound') : aiEsc('sidecarMissing')}</div>
+        ${ms?.sidecarPath ? `<div class="bw-ai-popover-key" dir="ltr" style="margin-top:4px">${esc(ms.sidecarPath)}</div>` : ''}
       </div>
+      ${!ms?.sidecarBinaryFound ? `
+        <p class="bw-ai-diff-reason">${aiEsc('sidecarOptInNote')}</p>
+        ${isDownloadingSidecar && prog ? `
+          <div class="bw-ai-vram-bar">
+            <div class="bw-ai-vram-row">
+              <span>${prog.stage === 'verifying' ? aiEsc('verifyingSidecar') : aiEsc('downloadingSidecar', pct)}</span>
+              <span dir="ltr">${(prog.downloadedBytes / (1024 * 1024)).toFixed(1)} MB</span>
+            </div>
+            <div class="bw-ai-vram-track"><div class="bw-ai-vram-fill" style="width:${pct}%"></div></div>
+          </div>` : ''}
+        <div class="bw-ai-actions-row">
+          <button type="button" class="btn sm primary" data-ai-action="download-sidecar"${aiStore.downloadingModelId !== null ? ' disabled' : ''}>
+            ${aiEsc('downloadSidecarBtn')}
+          </button>
+        </div>` : ''}
     </div>
 
     ${(ms?.catalog ?? []).map(entry => {

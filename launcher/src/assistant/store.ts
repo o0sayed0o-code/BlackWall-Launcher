@@ -24,6 +24,7 @@ export function defaultAssistantSettings(): AssistantSettings {
     postSessionPopup: true,
     analysisMode: 'live_and_post',
     defaultGoal: 'balanced',
+    goalOverridden: false,
     fabX: null,
     fabY: null,
     llmModel: 'qwen3-4b',

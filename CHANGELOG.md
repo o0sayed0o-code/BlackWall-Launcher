@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.1 - Black Wall v1.3.1 (Closed-Loop AI Engine v2, Accurate Gameplay Observer & Opt-In `llama-server` Downloader)
+
+**Upgrading from Black Wall v1.3.0 to v1.3.1.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).
+
+### Closed-Loop Deterministic AI Engine (`engine.rs`)
+
+- **Monotonic Do-No-Harm Guard:** When gameplay telemetry shows active stress (`gpu_bound`, `cpu_bound`, stutter, thermal drift, VRAM pressure, or OS RAM pressure), the optimizer never raises `draw_scale`, `crowd_density`, `traffic_density`, `texture_detail`, `upscaler_mode`, `resolution`, `frame_rate`, or reflections above the player's current lighter values (unless Visual Quality is explicitly requested).
+- **Real Observed VRAM Calibration (`88% / 92% / 98%`):** Calibrates texture & memory decisions against real observed peak VRAM from `vram-observed.json` and `card memory summary`, surfacing `observedPeakGb` in the VRAM bar and stepping textures down 2 levels on `>= 98%` overflow.
+- **Anti-Oscillation Hysteresis, Escalation & Regression Guard:** Prevents `A → B → A` ping-ponging across recent audit entries, steps down safe performance levers when already matching static goal targets under active stress (with an honest `at_safe_floor` advisory instead of a false "optimal" message), warns when performance regresses after an applied plan, and computes direction-aware `EffectVector` impact signs.
+
+### Accurate Gameplay Telemetry Observer (`observer.rs`)
+
+- **Zero Double-Counting & Real Gameplay Filtering:** Pairs `times between presents` with `fps / ms/frame / draws/frame` windows cleanly, filters loading/menu frames (`draws < 500`) out of gameplay metrics, uses true per-frame `p99_ms` for `1% Low`, and measures relative stutter spikes rather than flagging steady low FPS as thousands of stutters.
+- **True Runtime Hitch, Stall & OS RAM Detection:** Parses `hitch:` (`prep_ms` vs `present_ms` / `gpu_wait_ms` / `pso_wait_ms`), `pipeline: stall on draw/dispatch`, `PC memory:` critical OS RAM pressure, and `card memory summary`; respects active `frame_rate` caps; requires sustained post-warmup gameplay (`>= 10 min`) for `thermal_throttle`; and scans full `ViceHook.log` distinguishing one-time mod startup spikes (`heavy_mod_startup`) from ongoing gameplay spikes (`heavy_mod`).
+- **Device-Aware Default Goal:** Auto-selects the device's recommended goal (e.g., `Handheld` on Legion Go / ROG Ally) unless the player explicitly overrides it.
+
+### Chat Accuracy & Opt-In `llama-server` Downloader (`llm.rs` & Local AI UI)
+
+- **Grounded Session Summary & Multi-Finding Stutter Diagnosis:** Clicking "Analyze last session" now summarizes real metrics and all detected findings, and stutter queries explain every active bottleneck plus attach a validated plan. Passes `enable_thinking: false` for clean Qwen3 JSON tool responses.
+- **Opt-In One-Click `llama-server` Downloader:** Adds an optional Download button inside the **Local AI** tab fetching the official `ggml-org/llama.cpp` Windows x64 CPU release with strict GitHub HTTPS host allowlist, fail-closed SHA-256 verification, zip-slip protection, and PE `MZ` validation. Nothing is downloaded unless explicitly clicked by the user.
+
 ## 1.3.0 - Black Wall v1.3.0 (Offline Hybrid AI Assistant, Live Observer & Post-Session Recommendations)
 
 **Upgrading from Black Wall v1.2.0 to v1.3.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).

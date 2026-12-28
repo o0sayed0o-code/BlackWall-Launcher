@@ -20,8 +20,8 @@ export async function fetchAssistantOverview(config: Config): Promise<AssistantO
   return invoke<AssistantOverview>('assistant_overview', { config })
 }
 
-export async function proposePlan(config: Config, goal: AssistantGoal): Promise<PlanProposal> {
-  return invoke<PlanProposal>('assistant_propose_plan', { config, goal })
+export async function proposePlan(config: Config, goal: AssistantGoal, explicit?: boolean): Promise<PlanProposal> {
+  return invoke<PlanProposal>('assistant_propose_plan', { config, goal, explicit })
 }
 
 export async function applyPlan(config: Config, request: ApplyRequest): Promise<ApplyOutcome> {
@@ -42,6 +42,10 @@ export async function sendAssistantChat(config: Config, message: string, lang: s
 
 export async function downloadModel(modelId: string): Promise<string> {
   return invoke<string>('assistant_download_model', { modelId })
+}
+
+export async function downloadSidecar(): Promise<string> {
+  return invoke<string>('assistant_download_sidecar')
 }
 
 export async function importModel(config: Config, path: string): Promise<Config> {

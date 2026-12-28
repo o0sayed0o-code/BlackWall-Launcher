@@ -457,6 +457,7 @@ pub fn validate_changes(
             before_gb: (before_fit.estimated_gb * 100.0).round() / 100.0,
             after_gb: (after_fit.estimated_gb * 100.0).round() / 100.0,
             budget_gb: (after_fit.budget_gb * 100.0).round() / 100.0,
+            observed_peak_gb: None,
         },
         risk,
         plan_hash,

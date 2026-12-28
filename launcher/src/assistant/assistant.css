@@ -1,5 +1,5 @@
 /* ============================================================================
- * Black Wall Offline AI Assistant UI (`v1.3.0`)
+ * Black Wall Offline AI Assistant UI (`v1.3.1`)
  * Inherits 100% from Black Wall's 14 CSS design tokens (theme.css) so every
  * preset (Black Wall, Ember, Obsidian, Paper, Vice, Ocean, Leonida) and both
  * LTR English & RTL Arabic directions maintain >= 4.5:1 WCAG AA contrast.
@@ -633,6 +633,11 @@ html[dir="rtl"] .bw-ai-drawer {
 .bw-ai-banner.ok {
   border-color: color-mix(in srgb, var(--ok) 55%, var(--border));
   color: var(--ok);
+}
+
+.bw-ai-banner.warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+  color: var(--warn);
 }
 
 .bw-ai-banner.error {

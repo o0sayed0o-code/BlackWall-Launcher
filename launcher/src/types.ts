@@ -150,6 +150,7 @@ export interface AssistantSettings {
   postSessionPopup: boolean
   analysisMode: 'live_and_post' | 'post_only'
   defaultGoal: AssistantGoal
+  goalOverridden?: boolean
   fabX?: number | null
   fabY?: number | null
   llmModel: string
@@ -224,6 +225,7 @@ export interface FitSummary {
   beforeGb: number
   afterGb: number
   budgetGb: number
+  observedPeakGb?: number
 }
 
 export interface PlanAlternative {
@@ -303,6 +305,15 @@ export interface SessionMetrics {
   stutterSpikes: number
   crashed: boolean
   crashSummary: string | null
+  gameplayWindows?: number
+  avgDraws?: number | null
+  avgPrepMs?: number | null
+  avgPresentMs?: number | null
+  hitchCount?: number
+  pipelineStalls?: number
+  ramPressureHits?: number
+  minFreeRamMb?: number | null
+  bottleneck?: string | null
 }
 
 export interface SessionRecord {
@@ -336,6 +347,7 @@ export interface ModelStatus {
   installedPath: string | null
   installedSizeMb: number | null
   sidecarBinaryFound: boolean
+  sidecarPath?: string | null
   sidecarRunning: boolean
   mode: 'sidecar_llm' | 'deterministic_offline'
   catalog: ModelCatalogState[]

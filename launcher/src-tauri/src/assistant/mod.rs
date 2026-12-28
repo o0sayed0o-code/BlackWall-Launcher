@@ -1,4 +1,4 @@
-//! Black Wall Offline AI Assistant (`v1.3.0`).
+//! Black Wall Offline AI Assistant (`v1.3.1`).
 //!
 //! Strict separation of powers:
 //! - Deterministic Knowledge Base (`kb`), Device Profiler (`profile`), Expert Engine (`engine`),
@@ -7,6 +7,8 @@
 //! - Local Offline LLM (`llm`) via `llama-server` sidecar (Qwen3-4B / Qwen3-1.7B) is strictly
 //!   constrained to grammar-enforced tool calls and claim-verified explanations, and is
 //!   automatically unloaded before gameplay starts.
+//! - NEITHER `.gguf` models NOR `llama-server.exe` are ever downloaded automatically;
+//!   downloading only occurs on explicit user click inside the Local AI tab.
 
 pub mod apply;
 pub mod contracts;
@@ -81,7 +83,7 @@ fn load_current_values(config: &Config) -> Values {
     }
 }
 
-fn load_observed_budget_mb(hw: &Hardware, config: &Config) -> i64 {
+fn load_observed_vram(hw: &Hardware, config: &Config) -> Option<settings::VramObserved> {
     config
         .paths
         .data_dir
@@ -89,7 +91,14 @@ fn load_observed_budget_mb(hw: &Hardware, config: &Config) -> i64 {
         .then(|| settings::load_vram_observed(&config.paths.data_dir))
         .flatten()
         .filter(|o| Some(o.gpu.as_str()) == hw.gpu.as_deref())
-        .map_or(0, |o| i64::from(o.median_budget_mb))
+}
+
+fn load_observed_budget_mb(hw: &Hardware, config: &Config) -> i64 {
+    load_observed_vram(hw, config).map_or(0, |o| i64::from(o.median_budget_mb))
+}
+
+fn load_observed_peak_mb(hw: &Hardware, config: &Config) -> Option<u32> {
+    load_observed_vram(hw, config).map(|o| o.peak_used_mb)
 }
 
 #[tauri::command]
@@ -126,6 +135,7 @@ pub async fn assistant_propose_plan(
     state: State<'_, Launcher>,
     config: Config,
     goal: Goal,
+    explicit: Option<bool>,
 ) -> Reply<PlanProposal> {
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
@@ -135,19 +145,27 @@ pub async fn assistant_propose_plan(
         let values = load_current_values(&config);
         let caps = detect_runtime_caps(&hw, &config);
         let sessions = session_store::load_sessions(&state.base);
+        let recent_audit = apply::load_audit_log(&state.base);
         let latest = sessions.last();
         let findings = latest.map(|s| s.findings.as_slice()).unwrap_or(&[]);
         let metrics = latest.map(|s| &s.metrics);
+        let peak_mb = metrics
+            .and_then(|m| m.vram_peak_mb)
+            .or_else(|| load_observed_peak_mb(&hw, &config));
         generate_plan(&EngineInput {
             hw: &hw,
             system_ram_bytes: ram,
             observed_budget_mb: obs,
+            observed_vram_peak_mb: peak_mb,
             config: &config,
             values: &values,
             goal,
             findings,
             session_metrics: metrics,
             runtime_caps: caps,
+            recent_audit: &recent_audit,
+            recent_sessions: &sessions,
+            explicit_goal_request: explicit.unwrap_or(false),
         })
     })
     .await
@@ -213,15 +231,21 @@ pub async fn assistant_chat(
         let values = load_current_values(&config);
         let caps = detect_runtime_caps(&hw, &config);
         let sessions = session_store::load_sessions(&state.base);
-        let latest = sessions.last();
+        let recent_audit = apply::load_audit_log(&state.base);
+        let peak_mb = sessions
+            .last()
+            .and_then(|s| s.metrics.vram_peak_mb)
+            .or_else(|| load_observed_peak_mb(&hw, &config));
         Ok(llm::handle_chat(
             &state.base,
             &hw,
             ram,
             obs,
+            peak_mb,
             &config,
             &values,
-            latest,
+            &sessions,
+            &recent_audit,
             caps,
             &state.assistant_llm,
             &message,
@@ -241,6 +265,24 @@ pub async fn assistant_download_model(
     let state = state.inner().clone();
     async_runtime::spawn_blocking(move || {
         reply(llm::download_model_with_progress(&state.base, &model_id, |prog| {
+            let _ = app.emit("assistant-model-progress", prog);
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Explicit opt-in download of the official `ggml-org/llama.cpp` `llama-server` sidecar
+/// with fail-closed SHA-256 verification. NEVER invoked automatically!
+#[tauri::command]
+pub async fn assistant_download_sidecar(
+    app: AppHandle,
+    state: State<'_, Launcher>,
+) -> Reply<PathBuf> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        state.assistant_llm.unload_for_gameplay();
+        reply(llm::download_sidecar_with_progress(&state.base, |prog| {
             let _ = app.emit("assistant-model-progress", prog);
         }))
     })
@@ -289,6 +331,7 @@ pub fn assistant_audit_log(state: State<'_, Launcher>) -> Vec<AuditEntry> {
 }
 
 /// Called by `process/runner.rs` right after a `Kind::Play` session finishes.
+#[allow(clippy::too_many_arguments)]
 pub fn record_finished_session(
     app: &AppHandle,
     base: &Path,
@@ -301,7 +344,19 @@ pub fn record_finished_session(
 ) {
     let values = load_current_values(config);
     let caps = detect_runtime_caps(hw, config);
-    let record = observer.finalize(hw, config, &values, runner_root, crashed, crash_summary, caps);
+    let recent_audit = apply::load_audit_log(base);
+    let recent_sessions = session_store::load_sessions(base);
+    let record = observer.finalize(
+        hw,
+        config,
+        &values,
+        runner_root,
+        crashed,
+        crash_summary,
+        caps,
+        &recent_audit,
+        &recent_sessions,
+    );
     let _ = session_store::save_session(base, record.clone(), config.assistant.max_sessions);
     let _ = app.emit("assistant-session-complete", record);
 }

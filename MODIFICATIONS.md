@@ -2,6 +2,17 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.3.1 (2026-12-29)
+
+1. **Closed-Loop AI Engine & Accurate Telemetry Observer (`launcher/src-tauri/src/assistant/{contracts,kb,observer,engine,validator,mod}.rs`)**
+   - Rewrote `observer.rs` to eliminate double-counted frame windows, filter menu/loading frames (`draws < 500`), parse true `p99_ms` / `hitch:` / `pipeline: stall` / `PC memory:` / `card memory summary`, respect active `frame_rate` caps, gate `thermal_throttle` on sustained post-warmup gameplay, and scan full `ViceHook.log` distinguishing startup-only (`heavy_mod_startup`) vs gameplay (`heavy_mod`) mod spikes.
+   - Upgraded `engine.rs` with Monotonic Do-No-Harm clamping, real observed VRAM peak calibration (`88% / 92% / 98%`), anti-oscillation hysteresis over `audit-log.json`, dead-end escalation + honest `at_safe_floor` advisory, post-apply regression detector advisory, and direction-aware `EffectVector` signs.
+
+2. **Opt-In Verified `llama-server` Downloader & Chat Improvements (`launcher/src-tauri/src/assistant/llm.rs`, `launcher/src/assistant/`)**
+   - Added strictly opt-in `assistant_download_sidecar` command + Local AI tab Download button fetching official `ggml-org/llama.cpp` release with HTTPS host allowlist, fail-closed SHA-256 verification, zip-slip rejection, and PE header check (zero automatic downloads).
+   - Fixed Arabic/English session-summary & stutter chat routing, added Qwen3 `enable_thinking: false`, surfaced real observed VRAM peak and honest floor warnings in the recommendation UI.
+   - Preserved **0 edits** to `crates/larp-shader/**`, `crates/larp-gpu/src/shader_cache.rs`, `crates/larp-gpu/src/pipeline/**`, `shaders/replace/**`, and `apps/larp/build.rs`.
+
 ## v1.3.0 (2026-12-28)
 
 1. **Offline Hybrid AI Assistant Backend (`launcher/src-tauri/src/assistant/`)**

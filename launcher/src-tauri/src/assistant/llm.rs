@@ -1,13 +1,13 @@
 //! M6: Local Offline LLM Sidecar Manager, Model Catalog (Qwen3-4B / Qwen3-1.7B),
-//! Resource Governor (auto-unloads before Play!), Grammar-Constrained Tool Calls,
-//! Controlled RAG, Claim Verifier, and Grounded Deterministic Chat Engine.
+//! Opt-In Verified `llama-server` Downloader, Resource Governor (auto-unloads before Play!),
+//! Grammar-Constrained Tool Calls, Controlled RAG, Claim Verifier, and Grounded Deterministic Chat.
 //!
 //! Strict separation of powers:
 //! - The LLM NEVER picks raw setting values directly.
 //! - Its structured tool calls route into `engine::generate_plan` + `validator::validate_changes`.
 //! - Every claim in free-text replies passes `verify_claims` against ground truth.
-//! - NO model file is ever downloaded automatically during startup or development;
-//!   downloading only happens when the user explicitly clicks Download in the UI.
+//! - NEITHER `.gguf` models NOR `llama-server.exe` are ever downloaded automatically;
+//!   downloading ONLY happens when the user explicitly clicks Download in the UI.
 
 use std::{
     fs::{self, File},
@@ -19,28 +19,32 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use regex::Regex;
-use reqwest::blocking::Client;
+use reqwest::{blocking::Client, redirect::Policy};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    config::Config,
-    hardware::Hardware,
-    settings::Values,
-};
+use crate::{config::Config, hardware::Hardware, settings::Values};
 
 use super::{
+    apply::AuditEntry,
     contracts::{Goal, PlanProposal, RuntimeCaps},
     engine::{EngineInput, generate_plan},
     kb::{ISSUE_CATALOG, knowledge_base},
+    observer::choose_goal_for_session,
     profile::{DeviceProfile, classify_device},
     session_store::SessionRecord,
 };
 
 const GGUF_MAGIC: &[u8; 4] = b"GGUF";
 const MAX_MODEL_DOWNLOAD_BYTES: u64 = 4_500_000_000; // 4.5 GB safety cap
+const MAX_SIDECAR_DOWNLOAD_BYTES: u64 = 250 * 1024 * 1024; // 250 MB safety cap
+const MAX_SIDECAR_EXTRACTED_BYTES: u64 = 400 * 1024 * 1024; // 400 MB zip-bomb cap
+const MAX_SIDECAR_ZIP_ENTRIES: usize = 256;
+const LLAMA_CPP_LATEST_RELEASE_API: &str =
+    "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+const USER_AGENT: &str = "BlackWall-Launcher/1.3.1";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +97,8 @@ pub struct ModelStatus {
     pub installed_path: Option<PathBuf>,
     pub installed_size_mb: Option<u64>,
     pub sidecar_binary_found: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidecar_path: Option<PathBuf>,
     pub sidecar_running: bool,
     pub mode: String, // "sidecar_llm" | "deterministic_offline"
     pub catalog: Vec<ModelCatalogState>,
@@ -151,6 +157,8 @@ enum LlmToolCall {
     ExplainFinding {
         finding_id: String,
     },
+    SummarizeSession,
+    DiagnoseStutter,
     Answer {
         text: String,
         #[serde(default)]
@@ -229,6 +237,9 @@ impl SidecarGovernor {
         let threads = (logical_cores / 2).clamp(2, 6);
 
         let mut cmd = Command::new(sidecar_exe);
+        if let Some(sidecar_dir) = sidecar_exe.parent() {
+            cmd.current_dir(sidecar_dir);
+        }
         cmd.args([
             "--host",
             "127.0.0.1",
@@ -255,15 +266,21 @@ impl SidecarGovernor {
             cmd.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
         }
 
-        let child = cmd
-            .spawn()
-            .with_context(|| format!("Starting llama-server sidecar at {}", sidecar_exe.display()))?;
+        let mut child = cmd.spawn().with_context(|| {
+            format!(
+                "Starting llama-server sidecar at {}",
+                sidecar_exe.display()
+            )
+        })?;
 
-        // Wait briefly for loopback /health readiness
+        // Wait up to 15s for loopback /health readiness (Qwen3-4B Q4_K_M cold load ~4–8s).
         let client = Client::builder().timeout(Duration::from_secs(2)).build()?;
         let health_url = format!("http://127.0.0.1:{port}/health");
         let mut ready = false;
-        for _ in 0..40 {
+        for _ in 0..60 {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                break;
+            }
             if let Ok(resp) = client.get(&health_url).send()
                 && resp.status().is_success()
             {
@@ -274,10 +291,9 @@ impl SidecarGovernor {
         }
 
         if !ready {
-            let mut c = child;
-            let _ = c.kill();
-            let _ = c.wait();
-            anyhow::bail!("Local LLM sidecar timed out waiting for loopback health.");
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("Local LLM sidecar timed out waiting for loopback health.");
         }
 
         *guard = Some(RunningSidecar {
@@ -302,10 +318,22 @@ pub fn models_dir(base: &Path) -> PathBuf {
     base.join("assistant").join("models")
 }
 
+pub fn sidecar_runtime_dir(base: &Path) -> PathBuf {
+    base.join("assistant").join("runtime")
+}
+
 pub fn find_sidecar_binary(base: &Path, runner_exe: &Path) -> Option<PathBuf> {
-    let exe_name = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
-    let mut candidates = vec![base.join("assistant").join("runtime").join(exe_name)];
+    let exe_name = if cfg!(windows) {
+        "llama-server.exe"
+    } else {
+        "llama-server"
+    };
+    let mut candidates = vec![
+        sidecar_runtime_dir(base).join(exe_name),
+        base.join("assistant").join("bin").join(exe_name),
+    ];
     if let Some(dir) = runner_exe.parent() {
+        candidates.push(dir.join("assistant").join("runtime").join(exe_name));
         candidates.push(dir.join("assistant").join(exe_name));
         candidates.push(dir.join(exe_name));
     }
@@ -314,11 +342,17 @@ pub fn find_sidecar_binary(base: &Path, runner_exe: &Path) -> Option<PathBuf> {
 
 pub fn validate_gguf_file(path: &Path) -> Result<u64> {
     let meta = fs::metadata(path).with_context(|| format!("Reading {}", path.display()))?;
-    ensure!(meta.is_file() && meta.len() >= 1_000_000, "File is too small to be a valid GGUF model.");
+    ensure!(
+        meta.is_file() && meta.len() >= 1_000_000,
+        "File is too small to be a valid GGUF model."
+    );
     let mut f = File::open(path)?;
     let mut magic = [0u8; 4];
     f.read_exact(&mut magic)?;
-    ensure!(&magic == GGUF_MAGIC, "Not a valid GGUF file (missing GGUF magic header).");
+    ensure!(
+        &magic == GGUF_MAGIC,
+        "Not a valid GGUF file (missing GGUF magic header)."
+    );
     Ok(meta.len())
 }
 
@@ -337,7 +371,6 @@ pub fn resolve_installed_model(base: &Path, config: &Config) -> Option<PathBuf> 
             return Some(p);
         }
     }
-    // Check bundled beside runner exe (supports optional full-bundle distribution)
     if let Some(dir) = config.paths.larp_exe.parent()
         && let Some(entry) = MODEL_CATALOG.iter().find(|m| m.id == id)
     {
@@ -360,7 +393,8 @@ pub fn model_status(
         .as_ref()
         .and_then(|p| fs::metadata(p).ok())
         .map(|m| m.len() / 1_048_576);
-    let sidecar_binary_found = find_sidecar_binary(base, &config.paths.larp_exe).is_some();
+    let sidecar_path = find_sidecar_binary(base, &config.paths.larp_exe);
+    let sidecar_binary_found = sidecar_path.is_some();
     let sidecar_running = governor.is_running();
 
     let catalog = MODEL_CATALOG
@@ -404,10 +438,389 @@ pub fn model_status(
         installed_path,
         installed_size_mb,
         sidecar_binary_found,
+        sidecar_path,
         sidecar_running,
         mode,
         catalog,
     }
+}
+
+/// Strict HTTPS host allowlist for official `ggml-org/llama.cpp` GitHub Release downloads.
+fn is_allowed_github_url(url: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    parsed.scheme() == "https"
+        && parsed.port().is_none()
+        && parsed.username().is_empty()
+        && parsed.password().is_none()
+        && matches!(
+            parsed.host_str(),
+            Some(
+                "api.github.com"
+                    | "github.com"
+                    | "objects.githubusercontent.com"
+                    | "release-assets.githubusercontent.com"
+            )
+        )
+}
+
+#[derive(Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+fn parse_valid_sha256_hex(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .strip_prefix("sha256:")
+        .or_else(|| raw.trim().strip_prefix("SHA256:"))
+        .unwrap_or(raw.trim());
+    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(trimmed.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn parse_sha256_from_sums(sums_text: &str, filename: &str) -> Option<String> {
+    for line in sums_text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        let base_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        if base_name.eq_ignore_ascii_case(filename)
+            && let Some(valid) = parse_valid_sha256_hex(hash)
+        {
+            return Some(valid);
+        }
+    }
+    None
+}
+
+/// Explicit user-triggered `llama-server` sidecar download from official `ggml-org/llama.cpp`
+/// GitHub Releases with mandatory fail-closed SHA-256 verification.
+/// NEVER invoked automatically — ONLY runs when the user clicks Download in the Local AI tab!
+pub fn download_sidecar_with_progress(
+    base: &Path,
+    mut on_progress: impl FnMut(ModelDownloadProgress),
+) -> Result<PathBuf> {
+    on_progress(ModelDownloadProgress {
+        model_id: "llama-server".into(),
+        downloaded_bytes: 0,
+        total_bytes: None,
+        stage: "downloading".into(),
+    });
+
+    let redirect_policy = Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            attempt.error("Too many redirects while downloading llama-server.")
+        } else if !is_allowed_github_url(attempt.url().as_str()) {
+            attempt.error("Blocked redirect outside official GitHub release hosts.")
+        } else {
+            attempt.follow()
+        }
+    });
+
+    let client = Client::builder()
+        .timeout(Duration::from_secs(600))
+        .user_agent(USER_AGENT)
+        .redirect(redirect_policy)
+        .build()?;
+
+    ensure!(
+        is_allowed_github_url(LLAMA_CPP_LATEST_RELEASE_API),
+        "Invalid release API URL."
+    );
+    let raw_release = client
+        .get(LLAMA_CPP_LATEST_RELEASE_API)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .send()
+        .context("Could not query official ggml-org/llama.cpp releases")?
+        .error_for_status()
+        .context("GitHub release API returned HTTP error")?
+        .bytes()
+        .context("Reading llama.cpp GitHub release metadata")?;
+    let release: GithubRelease = serde_json::from_slice(&raw_release)
+        .context("Parsing llama.cpp GitHub release metadata")?;
+
+    let asset = release
+        .assets
+        .iter()
+        .find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            if cfg!(windows) {
+                n.starts_with("llama-") && n.ends_with("-bin-win-cpu-x64.zip")
+            } else {
+                n.starts_with("llama-") && n.ends_with("-bin-ubuntu-x64.zip")
+            }
+        })
+        .with_context(|| {
+            format!(
+                "No official CPU x64 llama-server archive found in release {}.",
+                release.tag_name
+            )
+        })?;
+
+    ensure!(
+        is_allowed_github_url(&asset.browser_download_url),
+        "Blocked non-GitHub sidecar download URL."
+    );
+
+    // Mandatory fail-closed SHA-256 discovery:
+    // 1) GitHub Release asset `digest: "sha256:<hex>"`
+    // 2) Fallback: sibling SHA256SUMS file in the same release
+    let mut expected_sha = asset
+        .digest
+        .as_deref()
+        .and_then(parse_valid_sha256_hex);
+
+    if expected_sha.is_none()
+        && let Some(sums_asset) = release.assets.iter().find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n == "sha256sums"
+                || n == "sha256sums.txt"
+                || n == format!("{}.sha256", asset.name.to_ascii_lowercase())
+        })
+        && is_allowed_github_url(&sums_asset.browser_download_url)
+    {
+        if let Ok(resp) = client.get(&sums_asset.browser_download_url).send()
+            && resp.status().is_success()
+            && let Ok(text) = resp.text()
+        {
+            expected_sha = parse_sha256_from_sums(&text, &asset.name);
+        }
+    }
+
+    let expected_sha = expected_sha.context(
+        "Refusing to install llama-server without a verified SHA-256 checksum from GitHub Releases.",
+    )?;
+
+    let runtime_dir = sidecar_runtime_dir(base);
+    fs::create_dir_all(&runtime_dir)?;
+    let part_zip = runtime_dir.join(format!("{}.part", asset.name));
+
+    let mut resp = client
+        .get(&asset.browser_download_url)
+        .send()
+        .context("Could not download llama-server archive")?
+        .error_for_status()
+        .context("llama-server archive download returned HTTP error")?;
+
+    let total = resp.content_length();
+    if let Some(len) = total {
+        ensure!(
+            len <= MAX_SIDECAR_DOWNLOAD_BYTES,
+            "llama-server archive exceeds 250 MB safety cap."
+        );
+    }
+
+    let mut file = File::create(&part_zip)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    let mut downloaded: u64 = 0;
+    let mut last_emit: u64 = 0;
+
+    let download_res: Result<()> = (|| {
+        loop {
+            let n = resp.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            downloaded += n as u64;
+            ensure!(
+                downloaded <= MAX_SIDECAR_DOWNLOAD_BYTES,
+                "llama-server download exceeded safety cap."
+            );
+            file.write_all(&buf[..n])?;
+            hasher.update(&buf[..n]);
+            if downloaded - last_emit >= 1024 * 1024 {
+                last_emit = downloaded;
+                on_progress(ModelDownloadProgress {
+                    model_id: "llama-server".into(),
+                    downloaded_bytes: downloaded,
+                    total_bytes: total,
+                    stage: "downloading".into(),
+                });
+            }
+        }
+        file.flush()?;
+        Ok(())
+    })();
+    drop(file);
+
+    if let Err(err) = download_res {
+        let _ = fs::remove_file(&part_zip);
+        return Err(err);
+    }
+
+    on_progress(ModelDownloadProgress {
+        model_id: "llama-server".into(),
+        downloaded_bytes: downloaded,
+        total_bytes: total,
+        stage: "verifying".into(),
+    });
+
+    let actual_sha = format!("{:x}", hasher.finalize());
+    if !actual_sha.eq_ignore_ascii_case(&expected_sha) {
+        let _ = fs::remove_file(&part_zip);
+        bail!(
+            "SHA-256 verification failed for {} (expected {}, got {}).",
+            asset.name,
+            expected_sha,
+            actual_sha
+        );
+    }
+
+    let extracted = extract_verified_sidecar_zip(&part_zip, &runtime_dir);
+    let _ = fs::remove_file(&part_zip);
+    let exe_path = extracted?;
+
+    on_progress(ModelDownloadProgress {
+        model_id: "llama-server".into(),
+        downloaded_bytes: downloaded,
+        total_bytes: Some(downloaded),
+        stage: "done".into(),
+    });
+    Ok(exe_path)
+}
+
+/// Safely extracts ONLY `llama-server(.exe)`, its sibling runtime libraries (`*.dll` / `*.so*`),
+/// and `LICENSE*` from a verified release ZIP archive into `dest_dir`, validating PE/ELF magic.
+pub(crate) fn extract_verified_sidecar_zip(zip_path: &Path, dest_dir: &Path) -> Result<PathBuf> {
+    let exe_name = if cfg!(windows) {
+        "llama-server.exe"
+    } else {
+        "llama-server"
+    };
+
+    let f = File::open(zip_path).with_context(|| format!("Opening {}", zip_path.display()))?;
+    let mut archive = zip::ZipArchive::new(f).context("Reading llama-server ZIP archive")?;
+    ensure!(
+        archive.len() <= MAX_SIDECAR_ZIP_ENTRIES,
+        "llama-server archive contains too many entries."
+    );
+
+    fs::create_dir_all(dest_dir)?;
+    let staging = dest_dir.join(format!(".staging-{}", std::process::id()));
+    if staging.exists() {
+        let _ = fs::remove_dir_all(&staging);
+    }
+    fs::create_dir_all(&staging)?;
+
+    let result: Result<PathBuf> = (|| {
+        let mut total_extracted: u64 = 0;
+        let mut staged_files: Vec<String> = Vec::new();
+
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i)?;
+            let raw_name = entry.name().to_owned();
+            // Reject zip-slip traversal or absolute paths
+            if raw_name.contains("..")
+                || raw_name.starts_with('/')
+                || raw_name.starts_with('\\')
+                || raw_name.contains(':')
+            {
+                bail!("Unsafe path in llama-server archive: {raw_name}");
+            }
+            let Some(enclosed) = entry.enclosed_name() else {
+                bail!("Unsafe enclosed path in llama-server archive: {raw_name}");
+            };
+            if entry.is_dir() {
+                continue;
+            }
+            let Some(file_name) = enclosed.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let lower = file_name.to_ascii_lowercase();
+            let keep = if cfg!(windows) {
+                lower == "llama-server.exe"
+                    || lower.ends_with(".dll")
+                    || lower.starts_with("license")
+            } else {
+                lower == "llama-server"
+                    || lower.ends_with(".so")
+                    || lower.contains(".so.")
+                    || lower.starts_with("license")
+            };
+            if !keep {
+                continue;
+            }
+
+            let out_path = staging.join(file_name);
+            let mut out = File::create(&out_path)?;
+            let mut buf = [0u8; 64 * 1024];
+            loop {
+                let n = entry.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                total_extracted += n as u64;
+                ensure!(
+                    total_extracted <= MAX_SIDECAR_EXTRACTED_BYTES,
+                    "Extracted llama-server archive exceeded safety cap."
+                );
+                out.write_all(&buf[..n])?;
+            }
+            out.flush()?;
+            staged_files.push(file_name.to_owned());
+        }
+
+        let staged_exe = staging.join(exe_name);
+        let meta = fs::metadata(&staged_exe).map_err(|_| {
+            anyhow!("Verified archive did not contain required binary '{exe_name}'.")
+        })?;
+        ensure!(
+            meta.is_file() && meta.len() >= 64 * 1024,
+            "Extracted '{exe_name}' is unexpectedly small ({} bytes).",
+            meta.len()
+        );
+
+        let mut exe_file = File::open(&staged_exe)?;
+        let mut magic = [0u8; 4];
+        exe_file.read_exact(&mut magic)?;
+        if cfg!(windows) {
+            ensure!(
+                &magic[..2] == b"MZ",
+                "Extracted llama-server.exe is missing a valid Windows PE (MZ) header."
+            );
+        } else {
+            ensure!(
+                &magic == b"\x7fELF",
+                "Extracted llama-server is missing a valid ELF header."
+            );
+        }
+        drop(exe_file);
+
+        // Move verified files into dest_dir
+        for name in staged_files {
+            let src = staging.join(&name);
+            let dst = dest_dir.join(&name);
+            if dst.exists() {
+                let _ = fs::remove_file(&dst);
+            }
+            fs::rename(&src, &dst)
+                .with_context(|| format!("Installing {} into {}", name, dest_dir.display()))?;
+        }
+
+        Ok(dest_dir.join(exe_name))
+    })();
+
+    let _ = fs::remove_dir_all(&staging);
+    result
 }
 
 /// Explicit user-triggered model download (NEVER invoked automatically!).
@@ -434,7 +847,7 @@ pub fn download_model_with_progress(
 
     let client = Client::builder()
         .timeout(Duration::from_secs(3600))
-        .user_agent("BlackWall-Launcher/1.3.0")
+        .user_agent(USER_AGENT)
         .build()?;
     let mut resp = client
         .get(entry.download_url)
@@ -445,7 +858,10 @@ pub fn download_model_with_progress(
 
     let total = resp.content_length();
     if let Some(len) = total {
-        ensure!(len <= MAX_MODEL_DOWNLOAD_BYTES, "Model exceeds download safety cap.");
+        ensure!(
+            len <= MAX_MODEL_DOWNLOAD_BYTES,
+            "Model exceeds download safety cap."
+        );
     }
 
     let mut file = File::create(&part)?;
@@ -460,7 +876,10 @@ pub fn download_model_with_progress(
             break;
         }
         downloaded += n as u64;
-        ensure!(downloaded <= MAX_MODEL_DOWNLOAD_BYTES, "Download exceeded safety cap.");
+        ensure!(
+            downloaded <= MAX_MODEL_DOWNLOAD_BYTES,
+            "Download exceeded safety cap."
+        );
         file.write_all(&buf[..n])?;
         hasher.update(&buf[..n]);
         if downloaded - last_emit >= 4 * 1024 * 1024 {
@@ -510,16 +929,18 @@ pub fn download_model_with_progress(
 /// Uses the grammar-constrained local LLM sidecar if BOTH model & `llama-server` are installed,
 /// and ALWAYS routes setting proposals through the deterministic Expert Engine + Strict Validator,
 /// and verifies every free-text claim through `verify_claims` (zero hallucinations!).
-/// When no `.gguf` model is installed yet, seamlessly answers via the grounded deterministic engine!
+/// When no `.gguf` model or `llama-server` is installed, seamlessly answers via the grounded engine!
 #[allow(clippy::too_many_arguments)]
 pub fn handle_chat(
     base: &Path,
     hw: &Hardware,
     system_ram_bytes: Option<u64>,
     observed_budget_mb: i64,
+    observed_vram_peak_mb: Option<u32>,
     config: &Config,
     values: &Values,
-    latest_session: Option<&SessionRecord>,
+    sessions: &[SessionRecord],
+    recent_audit: &[AuditEntry],
     caps: RuntimeCaps,
     governor: &SidecarGovernor,
     user_text: &str,
@@ -527,25 +948,30 @@ pub fn handle_chat(
 ) -> ChatMessage {
     let ar = lang.starts_with("ar") || contains_arabic(user_text);
     let profile = classify_device(hw, system_ram_bytes, observed_budget_mb, caps);
+    let latest_session = sessions.last();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
 
-    // Try grammar-constrained local LLM sidecar first if installed & ready
+    // Try grammar-constrained local LLM sidecar first if BOTH binary & model are installed
     if let (Some(sidecar), Some(model_path)) = (
         find_sidecar_binary(base, &config.paths.larp_exe),
         resolve_installed_model(base, config),
-    ) && let Ok((port, token)) = governor.ensure_started(&sidecar, &model_path, profile.logical_cores)
-        && let Ok(tool_call) = query_sidecar_tool(port, &token, &profile, latest_session, user_text, ar)
+    ) && let Ok((port, token)) =
+        governor.ensure_started(&sidecar, &model_path, profile.logical_cores)
+        && let Ok(tool_call) =
+            query_sidecar_tool(port, &token, &profile, latest_session, user_text, ar)
     {
         return execute_verified_tool_call(
             tool_call,
             hw,
             system_ram_bytes,
             observed_budget_mb,
+            observed_vram_peak_mb,
             config,
             values,
-            latest_session,
+            sessions,
+            recent_audit,
             caps,
             &profile,
             ar,
@@ -554,16 +980,18 @@ pub fn handle_chat(
         );
     }
 
-    // Grounded offline deterministic engine (zero hallucinations, instant, works before model download!)
+    // Grounded offline deterministic engine (zero hallucinations, instant, works before download!)
     let routed = deterministic_intent_route(user_text, &profile, latest_session);
     execute_verified_tool_call(
         routed,
         hw,
         system_ram_bytes,
         observed_budget_mb,
+        observed_vram_peak_mb,
         config,
         values,
-        latest_session,
+        sessions,
+        recent_audit,
         caps,
         &profile,
         ar,
@@ -578,9 +1006,11 @@ fn execute_verified_tool_call(
     hw: &Hardware,
     system_ram_bytes: Option<u64>,
     observed_budget_mb: i64,
+    observed_vram_peak_mb: Option<u32>,
     config: &Config,
     values: &Values,
-    latest_session: Option<&SessionRecord>,
+    sessions: &[SessionRecord],
+    recent_audit: &[AuditEntry],
     caps: RuntimeCaps,
     profile: &DeviceProfile,
     ar: bool,
@@ -588,10 +1018,264 @@ fn execute_verified_tool_call(
     source: &str,
 ) -> ChatMessage {
     let kb = knowledge_base();
+    let latest_session = sessions.last();
     let findings = latest_session.map(|s| s.findings.as_slice()).unwrap_or(&[]);
     let metrics = latest_session.map(|s| &s.metrics);
+    let peak_mb = observed_vram_peak_mb.or_else(|| metrics.and_then(|m| m.vram_peak_mb));
+
+    let run_engine = |goal: Goal, explicit: bool| {
+        generate_plan(&EngineInput {
+            hw,
+            system_ram_bytes,
+            observed_budget_mb,
+            observed_vram_peak_mb: peak_mb,
+            config,
+            values,
+            goal,
+            findings,
+            session_metrics: metrics,
+            runtime_caps: caps,
+            recent_audit,
+            recent_sessions: sessions,
+            explicit_goal_request: explicit,
+        })
+    };
 
     match call {
+        LlmToolCall::SummarizeSession => {
+            if let Some(session) = latest_session {
+                let m = &session.metrics;
+                let goal = choose_goal_for_session(config, profile);
+                let plan = run_engine(goal, false).ok();
+                let cited: Vec<String> = plan
+                    .as_ref()
+                    .map(|p| p.changes.iter().map(|c| c.key.clone()).collect())
+                    .unwrap_or_default();
+
+                let mut lines: Vec<String> = Vec::new();
+                if ar {
+                    lines.push(format!(
+                        "ملخص آخر جلسة لعب ({} دقيقة · {}):",
+                        (session.duration_secs + 30) / 60,
+                        session.analysis_mode
+                    ));
+                    if let Some(fps) = m.p50_fps.or(m.avg_fps) {
+                        let low = m
+                            .p1_low_fps
+                            .map(|l| format!(" · 1% Low: {:.1}", l))
+                            .unwrap_or_default();
+                        lines.push(format!("• الإطارات: متوسط فعلي {:.1} FPS{}", fps, low));
+                    }
+                    if let (Some(peak), Some(budget)) = (m.vram_peak_mb, m.vram_budget_mb) {
+                        let pct = if budget > 0 {
+                            (peak as f32 / budget as f32) * 100.0
+                        } else {
+                            0.0
+                        };
+                        lines.push(format!(
+                            "• ذروة VRAM الفعلية: {:.2} / {:.2} GB ({:.0}%)",
+                            peak as f32 / 1024.0,
+                            budget as f32 / 1024.0,
+                            pct
+                        ));
+                    }
+                    if m.ram_pressure_hits > 0 {
+                        let free = m
+                            .min_free_ram_mb
+                            .map(|mb| format!(" (أدنى متاح: {} MB)", mb))
+                            .unwrap_or_default();
+                        lines.push(format!(
+                            "• ضغط RAM النظام: {} مرات{}",
+                            m.ram_pressure_hits, free
+                        ));
+                    }
+                    if session.findings.is_empty() {
+                        lines.push("• النتيجة: جلسة نظيفة ومستقرة بدون اختناقات مرصودة.".into());
+                    } else {
+                        lines.push(format!("• الملاحظات المرصودة ({}):", session.findings.len()));
+                        for f in &session.findings {
+                            lines.push(format!("  - {}: {}", f.title_ar, f.detail_ar));
+                        }
+                    }
+                    if let Some(ref p) = plan {
+                        if !p.changes.is_empty() {
+                            lines.push(format!(
+                                "• تم تجهيز خطة تحسين موثّقة ({} تعديلات آمنة) يمكنك مراجعتها أدناه.",
+                                p.changes.len()
+                            ));
+                        } else if !session.findings.is_empty() {
+                            lines.push("• جميع الإعدادات الآمنة داخل اللعبة وصلت بالفعل لأخف حد موصى به؛ راجع الإرشادات أدناه (مثل وضع الطاقة TDP أو المودات).".into());
+                        }
+                    }
+                } else {
+                    lines.push(format!(
+                        "Latest gameplay session summary ({} min · {}):",
+                        (session.duration_secs + 30) / 60,
+                        session.analysis_mode
+                    ));
+                    if let Some(fps) = m.p50_fps.or(m.avg_fps) {
+                        let low = m
+                            .p1_low_fps
+                            .map(|l| format!(" · 1% Low: {:.1}", l))
+                            .unwrap_or_default();
+                        lines.push(format!("• Frame rate: {:.1} median FPS{}", fps, low));
+                    }
+                    if let (Some(peak), Some(budget)) = (m.vram_peak_mb, m.vram_budget_mb) {
+                        let pct = if budget > 0 {
+                            (peak as f32 / budget as f32) * 100.0
+                        } else {
+                            0.0
+                        };
+                        lines.push(format!(
+                            "• Observed VRAM peak: {:.2} / {:.2} GB ({:.0}%)",
+                            peak as f32 / 1024.0,
+                            budget as f32 / 1024.0,
+                            pct
+                        ));
+                    }
+                    if m.ram_pressure_hits > 0 {
+                        let free = m
+                            .min_free_ram_mb
+                            .map(|mb| format!(" (min free: {} MB)", mb))
+                            .unwrap_or_default();
+                        lines.push(format!(
+                            "• System RAM pressure: {} hits{}",
+                            m.ram_pressure_hits, free
+                        ));
+                    }
+                    if session.findings.is_empty() {
+                        lines.push("• Result: Clean, steady session with no bottlenecks detected.".into());
+                    } else {
+                        lines.push(format!("• Detected findings ({}):", session.findings.len()));
+                        for f in &session.findings {
+                            lines.push(format!("  - {}: {}", f.title_en, f.detail_en));
+                        }
+                    }
+                    if let Some(ref p) = plan {
+                        if !p.changes.is_empty() {
+                            lines.push(format!(
+                                "• Prepared a validated corrective plan ({} safe changes) for review below.",
+                                p.changes.len()
+                            ));
+                        } else if !session.findings.is_empty() {
+                            lines.push("• All safe in-game settings are already at their recommended performance floor; see advisories below (TDP / mods).".into());
+                        }
+                    }
+                }
+
+                ChatMessage {
+                    role: "assistant".into(),
+                    text: lines.join("\n"),
+                    source: source.into(),
+                    proposal: plan,
+                    cited_keys: cited,
+                    verified: true,
+                    timestamp: now,
+                }
+            } else {
+                let goal = choose_goal_for_session(config, profile);
+                let plan = run_engine(goal, false).ok();
+                let cited: Vec<String> = plan
+                    .as_ref()
+                    .map(|p| p.changes.iter().map(|c| c.key.clone()).collect())
+                    .unwrap_or_default();
+                let text = if ar {
+                    format!(
+                        "لم يتم تسجيل جلسة لعب بعد. بناءً على عتاد جهازك ({} · {:.1} GB VRAM)، جهّزت لك خطة مبدئية آمنة لوضع «{}».",
+                        profile.gpu_name,
+                        profile.vram_gb,
+                        goal.label_ar()
+                    )
+                } else {
+                    format!(
+                        "No gameplay session has been recorded yet. Based on your hardware ({} · {:.1} GB VRAM), here is a validated baseline '{}' plan.",
+                        profile.gpu_name,
+                        profile.vram_gb,
+                        goal.label_en()
+                    )
+                };
+                ChatMessage {
+                    role: "assistant".into(),
+                    text,
+                    source: source.into(),
+                    proposal: plan,
+                    cited_keys: cited,
+                    verified: true,
+                    timestamp: now,
+                }
+            }
+        }
+        LlmToolCall::DiagnoseStutter => {
+            let goal = choose_goal_for_session(config, profile);
+            let plan = run_engine(goal, false).ok();
+            let cited: Vec<String> = plan
+                .as_ref()
+                .map(|p| p.changes.iter().map(|c| c.key.clone()).collect())
+                .unwrap_or_default();
+
+            let mut lines: Vec<String> = Vec::new();
+            if findings.is_empty() {
+                if ar {
+                    lines.push(
+                        "لم تُسجَّل جلسة تقطيع حالياً. لتقليل التقطيع، فعّل `frame_pacing` وثبّت سقف `frame_rate` مناسباً مع خفض `upscaler_mode` عند الحاجة."
+                            .into(),
+                    );
+                } else {
+                    lines.push(
+                        "No recent stutter session is recorded yet. To minimize stutter, enable `frame_pacing`, cap `frame_rate` cleanly, and step down `upscaler_mode` if GPU-bound."
+                            .into(),
+                    );
+                }
+            } else {
+                if ar {
+                    lines.push(format!(
+                        "تشخيص أسباب التقطيع والهبوط من آخر جلسة ({} ملاحظات):",
+                        findings.len()
+                    ));
+                    for f in findings {
+                        lines.push(format!("• {}: {}", f.title_ar, f.detail_ar));
+                    }
+                    if let Some(ref p) = plan {
+                        if !p.changes.is_empty() {
+                            lines.push(format!(
+                                "جهّزت خطة علاجية موثّقة بـ {} تعديلات آمنة أدناه.",
+                                p.changes.len()
+                            ));
+                        } else {
+                            lines.push("الإعدادات الآمنة داخل اللعبة وصلت بالفعل لأخف حد؛ راجع التنبيهات حول وضع الطاقة TDP أو المودات.".into());
+                        }
+                    }
+                } else {
+                    lines.push(format!(
+                        "Stutter & frame-drop diagnosis from your latest session ({} findings):",
+                        findings.len()
+                    ));
+                    for f in findings {
+                        lines.push(format!("• {}: {}", f.title_en, f.detail_en));
+                    }
+                    if let Some(ref p) = plan {
+                        if !p.changes.is_empty() {
+                            lines.push(format!(
+                                "Prepared a validated corrective plan with {} safe changes below.",
+                                p.changes.len()
+                            ));
+                        } else {
+                            lines.push("All safe in-game levers are already at their floor; check the advisories below (TDP / mods).".into());
+                        }
+                    }
+                }
+            }
+
+            ChatMessage {
+                role: "assistant".into(),
+                text: lines.join("\n"),
+                source: source.into(),
+                proposal: plan,
+                cited_keys: cited,
+                verified: true,
+                timestamp: now,
+            }
+        }
         LlmToolCall::ProposePlan { goal, explanation } => {
             let parsed_goal = match goal.as_str() {
                 "max-smoothness" | "max_smoothness" | "fps" => Goal::MaxSmoothness,
@@ -599,29 +1283,37 @@ fn execute_verified_tool_call(
                 "handheld" | "battery" => Goal::Handheld,
                 _ => Goal::Balanced,
             };
-            match generate_plan(&EngineInput {
-                hw,
-                system_ram_bytes,
-                observed_budget_mb,
-                config,
-                values,
-                goal: parsed_goal,
-                findings,
-                session_metrics: metrics,
-                runtime_caps: caps,
-            }) {
+            match run_engine(parsed_goal, true) {
                 Ok(plan) => {
                     let cited: Vec<String> = plan.changes.iter().map(|c| c.key.clone()).collect();
-                    let base_text = if plan.changes.is_empty() {
+                    let base_text = if plan.changes.is_empty() && !findings.is_empty() {
+                        if ar {
+                            format!(
+                                "جميع الإعدادات الآمنة لوضع «{}» وصلت بالفعل لأخف حد موصى به على {}. راجع التنبيهات والإرشادات أدناه (وضع الطاقة TDP / المودات).",
+                                plan.goal_label_ar, profile.gpu_name
+                            )
+                        } else {
+                            format!(
+                                "All safe in-game settings for '{}' are already at their recommended performance floor on {}. Review the advisories below (TDP / mods).",
+                                plan.goal_label_en, profile.gpu_name
+                            )
+                        }
+                    } else if plan.changes.is_empty() {
                         if ar {
                             format!(
                                 "إعداداتك الحالية مطابقة بالفعل لأفضل خطة لوضع «{}» على {} (VRAM: {:.2} / {:.2} GB).",
-                                plan.goal_label_ar, profile.gpu_name, plan.fit.after_gb, plan.fit.budget_gb
+                                plan.goal_label_ar,
+                                profile.gpu_name,
+                                plan.fit.after_gb,
+                                plan.fit.budget_gb
                             )
                         } else {
                             format!(
                                 "Your current settings already match the optimal '{}' plan for {} (VRAM: {:.2} / {:.2} GB).",
-                                plan.goal_label_en, profile.gpu_name, plan.fit.after_gb, plan.fit.budget_gb
+                                plan.goal_label_en,
+                                profile.gpu_name,
+                                plan.fit.after_gb,
+                                plan.fit.budget_gb
                             )
                         }
                     } else if ar {
@@ -719,7 +1411,9 @@ fn execute_verified_tool_call(
                     text: if ar {
                         format!("لا أملك بطاقة معرفة مؤكدة للإعداد '{key}'.")
                     } else {
-                        format!("I do not have a verified Knowledge Base card for setting '{key}'.")
+                        format!(
+                            "I do not have a verified Knowledge Base card for setting '{key}'."
+                        )
                     },
                     source: source.into(),
                     proposal: None,
@@ -730,7 +1424,10 @@ fn execute_verified_tool_call(
             }
         }
         LlmToolCall::ExplainFinding { finding_id } => {
-            if let Some(found) = findings.iter().find(|f| f.id == finding_id) {
+            if let Some(found) = findings.iter().find(|f| {
+                f.id == finding_id
+                    || (finding_id == "heavy_mod" && f.id == "heavy_mod_startup")
+            }) {
                 let text = if ar {
                     format!("• {}\n{}", found.title_ar, found.detail_ar)
                 } else {
@@ -748,9 +1445,15 @@ fn execute_verified_tool_call(
             }
             if let Some(cat) = ISSUE_CATALOG.iter().find(|i| i.id == finding_id) {
                 let text = if ar {
-                    format!("• {}\nالسبب: {}\nالحل: {}", cat.title_ar, cat.cause_ar, cat.guidance_ar)
+                    format!(
+                        "• {}\nالسبب: {}\nالحل: {}",
+                        cat.title_ar, cat.cause_ar, cat.guidance_ar
+                    )
                 } else {
-                    format!("• {}\nCause: {}\nGuidance: {}", cat.title_en, cat.cause_en, cat.guidance_en)
+                    format!(
+                        "• {}\nCause: {}\nGuidance: {}",
+                        cat.title_en, cat.cause_en, cat.guidance_en
+                    )
                 };
                 return ChatMessage {
                     role: "assistant".into(),
@@ -777,7 +1480,6 @@ fn execute_verified_tool_call(
             }
         }
         LlmToolCall::Answer { text, cited_keys } => {
-            // Claim Verifier: reject any hallucinated setting keys or unsupported claims!
             let safe_keys: Vec<String> = cited_keys
                 .into_iter()
                 .filter(|k| kb.card(k).is_some())
@@ -787,7 +1489,7 @@ fn execute_verified_tool_call(
                 text
             } else if ar {
                 format!(
-                    "جهازك المكتشف: {} ({} · {:.1} GB VRAM · {}×{}). أستطيع تحليل جهازك لأي من الأهداف الأربعة (محمول / متوازن / أقصى سلاسة / جودة) أو شرح أي إعداد من الـ 262 إعداداً في Black Wall بدقة موثّقة.",
+                    "جهازك المكتشف: {} ({} · {:.1} GB VRAM · {}×{}). أستطيع تحليل آخر جلسة لعب، أو تشخيص التقطيع، أو توليد خطة لأي من الأهداف الأربعة (محمول / متوازن / أقصى سلاسة / جودة)، أو شرح أي إعداد من الـ 262 إعداداً في Black Wall بدقة موثّقة.",
                     profile.gpu_name,
                     profile.form_factor_ar,
                     profile.vram_gb,
@@ -796,7 +1498,7 @@ fn execute_verified_tool_call(
                 )
             } else {
                 format!(
-                    "Detected PC: {} ({} · {:.1} GB VRAM · {}×{}). I can generate a validated optimization plan (Handheld / Balanced / Max Smoothness / Visual Quality), inspect session findings, or explain any of Black Wall's 262 settings.",
+                    "Detected PC: {} ({} · {:.1} GB VRAM · {}×{}). I can summarize your latest gameplay session, diagnose stutter, generate a validated optimization plan (Handheld / Balanced / Max Smoothness / Visual Quality), or explain any of Black Wall's 262 settings.",
                     profile.gpu_name,
                     profile.form_factor_en,
                     profile.vram_gb,
@@ -832,7 +1534,8 @@ pub fn verify_claims(text: &str, allowed_keys: &[String], session: Option<&Sessi
     }
 
     static RE_MOD: OnceLock<Regex> = OnceLock::new();
-    let re_mod = RE_MOD.get_or_init(|| Regex::new(r"\b([A-Za-z0-9_.\-]+\.(?:asi|dll))\b").unwrap());
+    let re_mod =
+        RE_MOD.get_or_init(|| Regex::new(r"\b([A-Za-z0-9_.\-]+\.(?:asi|dll))\b").unwrap());
     for cap in re_mod.captures_iter(text) {
         let m = &cap[1];
         let known_mod = session.is_some_and(|s| {
@@ -850,7 +1553,7 @@ pub fn verify_claims(text: &str, allowed_keys: &[String], session: Option<&Sessi
 fn deterministic_intent_route(
     query: &str,
     profile: &DeviceProfile,
-    session: Option<&SessionRecord>,
+    _session: Option<&SessionRecord>,
 ) -> LlmToolCall {
     let q = query.trim().to_ascii_lowercase();
     let kb = knowledge_base();
@@ -862,19 +1565,32 @@ fn deterministic_intent_route(
         }
     }
 
-    // 2. Stutter / lag / mods / crash questions
-    if q.contains("stutter") || q.contains("تقطيع") || q.contains("يتقطع") || q.contains("لاق") || q.contains("lag") {
-        if let Some(s) = session
-            && s.findings.iter().any(|f| f.id == "heavy_mod")
-        {
-            return LlmToolCall::ExplainFinding {
-                finding_id: "heavy_mod".into(),
-            };
-        }
-        return LlmToolCall::ProposePlan {
-            goal: Goal::MaxSmoothness.as_str().into(),
-            explanation: String::new(),
-        };
+    // 2. Session report / summary (MUST precede generic "حلل" / "analyze"!)
+    if q.contains("آخر جلسة")
+        || q.contains("اخر جلسة")
+        || q.contains("الجلسة الأخيرة")
+        || q.contains("الجلسة الاخيرة")
+        || q.contains("تقرير")
+        || q.contains("ملخص الجلسة")
+        || q.contains("last session")
+        || q.contains("latest session")
+        || q.contains("recent session")
+        || q.contains("session report")
+        || q.contains("session summary")
+    {
+        return LlmToolCall::SummarizeSession;
+    }
+
+    // 3. Stutter / lag diagnosis -> comprehensive multi-finding breakdown + plan
+    if q.contains("stutter")
+        || q.contains("تقطيع")
+        || q.contains("يتقطع")
+        || q.contains("تتقطع")
+        || q.contains("لاق")
+        || q.contains("lag")
+        || q.contains("تهنيق")
+    {
+        return LlmToolCall::DiagnoseStutter;
     }
     if q.contains("mod") || q.contains("مود") || q.contains("kerosene") || q.contains("vicehook") {
         return LlmToolCall::ExplainFinding {
@@ -892,33 +1608,53 @@ fn deterministic_intent_route(
         };
     }
 
-    // 3. Goal optimization requests
+    // 4. Goal optimization requests
     if q.contains("quality") || q.contains("جودة") || q.contains("صورة") || q.contains("وضح") {
         return LlmToolCall::ProposePlan {
             goal: Goal::VisualQuality.as_str().into(),
             explanation: String::new(),
         };
     }
-    if q.contains("handheld") || q.contains("بطارية") || q.contains("محمول") || q.contains("legion") || q.contains("حرارة") {
+    if q.contains("handheld")
+        || q.contains("بطارية")
+        || q.contains("محمول")
+        || q.contains("legion")
+        || q.contains("حرارة")
+    {
         return LlmToolCall::ProposePlan {
             goal: Goal::Handheld.as_str().into(),
             explanation: String::new(),
         };
     }
-    if q.contains("fps") || q.contains("فريم") || q.contains("سلاسة") || q.contains("سريع") || q.contains("smooth") {
+    if q.contains("fps")
+        || q.contains("فريم")
+        || q.contains("سلاسة")
+        || q.contains("سريع")
+        || q.contains("smooth")
+    {
         return LlmToolCall::ProposePlan {
             goal: Goal::MaxSmoothness.as_str().into(),
             explanation: String::new(),
         };
     }
-    if q.contains("optimi") || q.contains("حسن") || q.contains("اضبط") || q.contains("إعدادات") || q.contains("اعدادات") || q.contains("حلل") || q.contains("best") || q.contains("أفضل") || q.contains("افضل") {
+    if q.contains("optimi")
+        || q.contains("حسن")
+        || q.contains("اضبط")
+        || q.contains("إعدادات")
+        || q.contains("اعدادات")
+        || q.contains("حلل")
+        || q.contains("حلّل")
+        || q.contains("best")
+        || q.contains("أفضل")
+        || q.contains("افضل")
+    {
         return LlmToolCall::ProposePlan {
             goal: profile.recommended_goal.as_str().into(),
             explanation: String::new(),
         };
     }
 
-    // 4. Fuzzy KB card lookup
+    // 5. Fuzzy KB card lookup
     if let Some(hit) = kb.search(query, 1).first() {
         return LlmToolCall::ExplainSetting {
             key: hit.key.clone(),
@@ -943,13 +1679,25 @@ fn query_sidecar_tool(
     let rag_cards: Vec<_> = kb
         .search(user_text, 4)
         .into_iter()
-        .map(|c| format!("- {}: {}", c.key, if ar { &c.summary_ar } else { &c.summary_en }))
+        .map(|c| {
+            format!(
+                "- {}: {}",
+                c.key,
+                if ar { &c.summary_ar } else { &c.summary_en }
+            )
+        })
         .collect();
     let findings_summary: Vec<_> = session
         .map(|s| {
             s.findings
                 .iter()
-                .map(|f| format!("- {}: {}", f.id, if ar { &f.title_ar } else { &f.title_en }))
+                .map(|f| {
+                    format!(
+                        "- {}: {}",
+                        f.id,
+                        if ar { &f.title_ar } else { &f.title_en }
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -972,7 +1720,7 @@ fn query_sidecar_tool(
     let schema = serde_json::json!({
         "type": "object",
         "properties": {
-            "tool": { "type": "string", "enum": ["propose_plan", "explain_setting", "explain_finding", "answer"] },
+            "tool": { "type": "string", "enum": ["propose_plan", "explain_setting", "explain_finding", "summarize_session", "diagnose_stutter", "answer"] },
             "goal": { "type": "string", "enum": ["max-smoothness", "balanced", "visual-quality", "handheld"] },
             "key": { "type": "string" },
             "finding_id": { "type": "string" },
@@ -990,6 +1738,7 @@ fn query_sidecar_tool(
         ],
         "temperature": 0.1,
         "max_tokens": 180,
+        "chat_template_kwargs": { "enable_thinking": false },
         "response_format": {
             "type": "json_schema",
             "json_schema": { "name": "blackwall_tool", "schema": schema }
@@ -1052,20 +1801,12 @@ fn available_os_ram_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assistant::contracts::{Finding, SessionMetrics, Severity};
     use crate::hardware::architecture;
+    use zip::write::SimpleFileOptions;
 
-    #[test]
-    fn claim_verifier_blocks_hallucinated_setting_keys_and_mods() {
-        assert!(verify_claims("Try adjusting `upscaler_mode` for better FPS.", &["upscaler_mode".into()], None));
-        assert!(!verify_claims("Enable `fake_turbo_fps_hack` now!", &[], None));
-        assert!(!verify_claims("Disable imaginary_mod.asi to fix stutter.", &[], None));
-        assert!(verify_claims("ViceHook.dll is loaded cleanly.", &[], None));
-    }
-
-    #[test]
-    fn offline_grounded_chat_works_in_arabic_and_english_without_model_download() {
-        let tmp = tempfile::tempdir().unwrap();
-        let hw = Hardware {
+    fn sample_hw() -> Hardware {
+        Hardware {
             gpu: Some("AMD Radeon(TM) Graphics".into()),
             arch: architecture(Some("AMD Radeon(TM) Graphics")),
             vendor_id: Some(0x1002),
@@ -1078,7 +1819,29 @@ mod tests {
             driver_version: None,
             additional_adapters: vec![],
             memory_modules: vec![],
-        };
+        }
+    }
+
+    #[test]
+    fn claim_verifier_blocks_hallucinated_setting_keys_and_mods() {
+        assert!(verify_claims(
+            "Try adjusting `upscaler_mode` for better FPS.",
+            &["upscaler_mode".into()],
+            None
+        ));
+        assert!(!verify_claims("Enable `fake_turbo_fps_hack` now!", &[], None));
+        assert!(!verify_claims(
+            "Disable imaginary_mod.asi to fix stutter.",
+            &[],
+            None
+        ));
+        assert!(verify_claims("ViceHook.dll is loaded cleanly.", &[], None));
+    }
+
+    #[test]
+    fn offline_grounded_chat_works_in_arabic_and_english_without_model_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hw = sample_hw();
         let cfg = Config::default();
         let vals = Values::new();
         let gov = SidecarGovernor::default();
@@ -1089,9 +1852,11 @@ mod tests {
             &hw,
             Some(16 << 30),
             9933,
+            None,
             &cfg,
             &vals,
-            None,
+            &[],
+            &[],
             caps,
             &gov,
             "أفضل إعدادات لجهازي المحمول",
@@ -1106,9 +1871,11 @@ mod tests {
             &hw,
             Some(16 << 30),
             9933,
+            None,
             &cfg,
             &vals,
-            None,
+            &[],
+            &[],
             caps,
             &gov,
             "Explain frame_pacing",
@@ -1116,6 +1883,105 @@ mod tests {
         );
         assert!(reply_en.verified);
         assert!(reply_en.cited_keys.contains(&"frame_pacing".into()));
+    }
+
+    #[test]
+    fn session_summary_and_stutter_queries_report_all_findings_and_metrics() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hw = sample_hw();
+        let cfg = Config::default();
+        let vals = Values::new();
+        let gov = SidecarGovernor::default();
+        let caps = RuntimeCaps::assumed_for_vendor(hw.vendor_id);
+
+        let session = SessionRecord {
+            id: "s-latest".into(),
+            started_at: 1000,
+            ended_at: 1600,
+            duration_secs: 600,
+            live_monitored: true,
+            analysis_mode: "live".into(),
+            metrics: SessionMetrics {
+                avg_fps: Some(21.4),
+                p50_fps: Some(21.4),
+                p1_low_fps: Some(13.2),
+                vram_peak_mb: Some(9800),
+                vram_budget_mb: Some(9933),
+                ram_pressure_hits: 3,
+                min_free_ram_mb: Some(746),
+                ..Default::default()
+            },
+            findings: vec![
+                Finding {
+                    id: "vram_pressure".into(),
+                    severity: Severity::Warn,
+                    confidence: 0.96,
+                    title_en: "VRAM near limit".into(),
+                    title_ar: "VRAM قريب من الحد".into(),
+                    detail_en: "Peak VRAM reached 9800 / 9933 MB".into(),
+                    detail_ar: "ذروة VRAM وصلت 9800 / 9933 MB".into(),
+                    evidence: vec![],
+                    related_settings: vec!["texture_detail".into()],
+                    mod_name: None,
+                    session_id: Some("s-latest".into()),
+                },
+                Finding {
+                    id: "heavy_mod_startup".into(),
+                    severity: Severity::Info,
+                    confidence: 0.90,
+                    title_en: "Mod startup spike".into(),
+                    title_ar: "تهيئة مود عند البداية".into(),
+                    detail_en: "Kerosene.asi took 46.1 ms during startup".into(),
+                    detail_ar: "Kerosene.asi استغرق 46.1 ms عند البداية".into(),
+                    evidence: vec![],
+                    related_settings: vec![],
+                    mod_name: Some("Kerosene.asi".into()),
+                    session_id: Some("s-latest".into()),
+                },
+            ],
+            recommended_plan: None,
+            dismissed: false,
+        };
+
+        // Clicking "حلّل آخر جلسة لعب" MUST summarize real metrics + findings (not generic Balanced plan!)
+        let summary_ar = handle_chat(
+            tmp.path(),
+            &hw,
+            Some(16 << 30),
+            9933,
+            Some(9800),
+            &cfg,
+            &vals,
+            &[session.clone()],
+            &[],
+            caps,
+            &gov,
+            "حلّل آخر جلسة لعب",
+            "ar",
+        );
+        assert!(summary_ar.text.contains("21.4"), "Expected real FPS in summary: {}", summary_ar.text);
+        assert!(summary_ar.text.contains("VRAM"), "Expected VRAM in summary: {}", summary_ar.text);
+        assert!(summary_ar.text.contains("Kerosene.asi"), "Expected mod finding in summary: {}", summary_ar.text);
+
+        // Stutter query MUST list ALL active findings AND attach a validated plan
+        let stutter_ar = handle_chat(
+            tmp.path(),
+            &hw,
+            Some(16 << 30),
+            9933,
+            Some(9800),
+            &cfg,
+            &vals,
+            &[session],
+            &[],
+            caps,
+            &gov,
+            "لماذا اللعبة تتقطع؟",
+            "ar",
+        );
+        assert!(stutter_ar.text.contains("VRAM"));
+        assert!(stutter_ar.text.contains("Kerosene.asi"));
+        assert!(stutter_ar.proposal.is_some(), "Stutter diagnosis must include a validated plan");
     }
 
     #[test]
@@ -1130,5 +1996,81 @@ mod tests {
         data[..4].copy_from_slice(b"GGUF");
         fs::write(&good, data).unwrap();
         assert!(validate_gguf_file(&good).is_ok());
+    }
+
+    #[test]
+    fn sidecar_security_checks_allowlist_sha256_and_zip_extraction() {
+        assert!(is_allowed_github_url(
+            "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+        ));
+        assert!(is_allowed_github_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/llama.zip"
+        ));
+        assert!(!is_allowed_github_url("http://github.com/ggml-org/llama.cpp"));
+        assert!(!is_allowed_github_url("https://evil.example.com/llama.zip"));
+
+        let sha = "a".repeat(64);
+        assert_eq!(
+            parse_valid_sha256_hex(&format!("sha256:{sha}")),
+            Some(sha.clone())
+        );
+        assert_eq!(
+            parse_sha256_from_sums(&format!("{sha}  *llama-b5000-bin-win-cpu-x64.zip\n"), "llama-b5000-bin-win-cpu-x64.zip"),
+            Some(sha)
+        );
+        assert!(parse_valid_sha256_hex("not-a-hash").is_none());
+
+        // Test ZIP extraction: valid PE binary + DLL succeeds, zip-slip & non-MZ fail!
+        let tmp = tempfile::tempdir().unwrap();
+        let exe_name = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
+
+        // 1) Good ZIP
+        let good_zip = tmp.path().join("good.zip");
+        {
+            let file = File::create(&good_zip).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file(format!("build/bin/{exe_name}"), SimpleFileOptions::default()).unwrap();
+            let mut bin = vec![0u8; 70 * 1024];
+            if cfg!(windows) {
+                bin[0] = b'M';
+                bin[1] = b'Z';
+            } else {
+                bin[..4].copy_from_slice(b"\x7fELF");
+            }
+            z.write_all(&bin).unwrap();
+            if cfg!(windows) {
+                z.start_file("build/bin/ggml.dll", SimpleFileOptions::default()).unwrap();
+                z.write_all(b"MZfake-dll").unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let dest = tmp.path().join("runtime");
+        let installed = extract_verified_sidecar_zip(&good_zip, &dest).expect("valid sidecar zip");
+        assert!(installed.is_file());
+        if cfg!(windows) {
+            assert!(dest.join("ggml.dll").is_file());
+        }
+
+        // 2) Zip-slip traversal rejected
+        let slip_zip = tmp.path().join("slip.zip");
+        {
+            let file = File::create(&slip_zip).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file("../evil.dll", SimpleFileOptions::default()).unwrap();
+            z.write_all(b"boom").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_verified_sidecar_zip(&slip_zip, &tmp.path().join("r2")).is_err());
+
+        // 3) Invalid magic rejected
+        let bad_magic_zip = tmp.path().join("badmagic.zip");
+        {
+            let file = File::create(&bad_magic_zip).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file(exe_name, SimpleFileOptions::default()).unwrap();
+            z.write_all(&vec![0x55u8; 70 * 1024]).unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_verified_sidecar_zip(&bad_magic_zip, &tmp.path().join("r3")).is_err());
     }
 }

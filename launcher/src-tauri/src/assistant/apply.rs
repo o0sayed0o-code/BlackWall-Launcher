@@ -401,12 +401,16 @@ mod tests {
             hw: &hw,
             system_ram_bytes: Some(16 << 30),
             observed_budget_mb: 9933,
+            observed_vram_peak_mb: None,
             config: &cfg,
             values: &initial_parsed,
             goal: Goal::Handheld,
             findings: &[],
             session_metrics: None,
             runtime_caps: caps,
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: true,
         })
         .unwrap();
 

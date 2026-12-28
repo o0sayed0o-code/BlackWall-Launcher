@@ -316,6 +316,10 @@ pub struct FitSummary {
     pub before_gb: f32,
     pub after_gb: f32,
     pub budget_gb: f32,
+    /// Real observed peak VRAM from gameplay telemetry (when available), shown alongside
+    /// the static budget model estimate so users see actual runtime memory consumption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_peak_gb: Option<f32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -378,6 +382,11 @@ pub struct AssistantSettings {
     pub analysis_mode: String,
     /// Preferred optimization goal.
     pub default_goal: Goal,
+    /// True once the user explicitly picked a goal in the Assistant UI; when false,
+    /// post-session recommendations automatically follow `DeviceProfile.recommended_goal`
+    /// (e.g., `Handheld` on Legion Go / ROG Ally, `Balanced` on Desktop).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goal_overridden: bool,
     /// Remembered floating button position (percentage 0..=100 of viewport).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fab_x: Option<f32>,
@@ -401,6 +410,7 @@ impl Default for AssistantSettings {
             post_session_popup: true,
             analysis_mode: "live_and_post".into(),
             default_goal: Goal::Balanced,
+            goal_overridden: false,
             fab_x: None,
             fab_y: None,
             llm_model: "qwen3-4b".into(),
@@ -454,4 +464,31 @@ pub struct SessionMetrics {
     pub stutter_spikes: u32,
     pub crashed: bool,
     pub crash_summary: Option<String>,
+    /// Number of real 3D gameplay reporting windows (`draws >= 500`, menus/loading excluded).
+    #[serde(default)]
+    pub gameplay_windows: u32,
+    /// Average draw calls per frame during real gameplay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_draws: Option<u32>,
+    /// Average CPU command-prep time (`prep_ms`) reported during gameplay/hitches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_prep_ms: Option<f32>,
+    /// Average present/GPU wait time (`present_ms`) reported during hitches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_present_ms: Option<f32>,
+    /// Total runtime `hitch:` lines during active 3D gameplay.
+    #[serde(default)]
+    pub hitch_count: u32,
+    /// Count of runtime `pipeline: stall on draw/dispatch` events.
+    #[serde(default)]
+    pub pipeline_stalls: u32,
+    /// Count of `PC memory:` critical/low RAM pressure or shedding events.
+    #[serde(default)]
+    pub ram_pressure_hits: u32,
+    /// Minimum observed free Windows OS RAM (MB) during gameplay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_free_ram_mb: Option<u32>,
+    /// Attributed primary bottleneck (`"gpu"`, `"cpu"`, `"vram"`, `"ram"`, `"mixed"`, `"capped"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottleneck: Option<String>,
 }

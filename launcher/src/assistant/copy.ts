@@ -55,6 +55,11 @@ const DICT: Record<string, BiEntry> = {
   // Diff & Apply/Undo
   proposedChanges: ['Proposed changes ({0}/{1} selected)', 'التعديلات المقترحة ({0} من {1} محدد)'],
   noChangesNeeded: ['Your current settings already match this goal cleanly — no changes needed!', 'إعداداتك الحالية متوافقة ومثالية لهذا الهدف — لا توجد تعديلات مطلوبة!'],
+  noFurtherSafeChanges: [
+    'All safe in-game settings are already at their recommended performance floor — review the advisories below (power/TDP or mods).',
+    'جميع الإعدادات الآمنة داخل اللعبة وصلت بالفعل لأخف حد موصى به — راجع الإرشادات أدناه (وضع الطاقة TDP أو المودات).',
+  ],
+  vramObservedLabel: ['Observed peak', 'الذروة الفعلية'],
   selectAll: ['Select all', 'تحديد الكل'],
   selectNone: ['Clear selection', 'إلغاء التحديد'],
   vramEstimate: ['Estimated VRAM', 'تقدير استهلاك VRAM'],
@@ -133,7 +138,18 @@ const DICT: Record<string, BiEntry> = {
   importGgufBtn: ['Import local .gguf file', 'استيراد ملف .gguf محلي'],
   sidecarStatusLabel: ['Sidecar Engine (llama-server)', 'محرك التشغيل المحلي (llama-server)'],
   sidecarFound: ['Ready (auto-unloads before Play)', 'جاهز (يُفرَّغ تلقائياً قبل اللعب)'],
-  sidecarMissing: ['Optional sidecar binary not bundled yet — deterministic engine active', 'ملف llama-server غير مضاف بعد — المحرك الخبير المحلي يعمل بكامل دقته'],
+  sidecarMissing: ['Optional sidecar binary not installed yet — deterministic engine active', 'محرك llama-server الاختياري غير مثبّت بعد — المحرك الخبير المحلي يعمل بكامل دقته'],
+  sidecarOptInNote: [
+    'Optional: nothing is downloaded automatically unless you explicitly click Download below.',
+    'اختياري بالكامل: لا يتم تنزيل أي ملف تلقائياً إلا عند ضغطك على زر التنزيل أدناه.',
+  ],
+  downloadSidecarBtn: ['Download llama-server (~35 MB · SHA-256)', 'تنزيل محرك llama-server (~35 MB · تحقق SHA-256)'],
+  downloadingSidecar: ['Downloading llama-server… {0}%', 'جاري تنزيل محرك llama-server… {0}%'],
+  verifyingSidecar: ['Verifying SHA-256 & extracting…', 'جاري التحقق من SHA-256 وفك الضغط…'],
+  sidecarDownloadedToast: [
+    'llama-server downloaded and verified! Qwen3 local AI is ready.',
+    'تم تنزيل محرك llama-server والتحقق منه! النموذج المحلي Qwen3 جاهز الآن.',
+  ],
   sidecarRunning: ['Running in RAM', 'يعمل حالياً في الذاكرة'],
   sidecarIdle: ['Idle (0 MB RAM)', 'متوقف (0 MB من الذاكرة)'],
   unloadLlmBtn: ['Unload from RAM', 'تفريغ من الذاكرة'],

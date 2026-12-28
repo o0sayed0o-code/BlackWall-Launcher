@@ -3,8 +3,14 @@ import { aiStore } from './store'
 import type { PlanProposal, SessionRecord } from '../types'
 import { esc } from '../ui'
 
-function renderDiffChecklist(plan: PlanProposal, selected: Set<string>, scope: 'drawer' | 'modal'): string {
+function renderDiffChecklist(plan: PlanProposal, selected: Set<string>, scope: 'drawer' | 'modal', hasFindings = false): string {
   if (!plan.changes.length) {
+    const stressed = hasFindings
+      || plan.findingsUsed.length > 0
+      || plan.advisories.some(a => a.id === 'at_safe_floor' || a.severity !== 'info')
+    if (stressed) {
+      return `<div class="bw-ai-banner warn">${aiEsc('noFurtherSafeChanges')}</div>`
+    }
     return `<div class="bw-ai-banner ok">${aiEsc('noChangesNeeded')}</div>`
   }
   const ar = isAr()
@@ -41,15 +47,26 @@ function renderDiffChecklist(plan: PlanProposal, selected: Set<string>, scope: '
 
 export function renderVramBar(plan: PlanProposal): string {
   const budget = Math.max(0.1, plan.fit.budgetGb)
-  const pct = Math.min(100, Math.round((plan.fit.afterGb / budget) * 100))
-  const verdict = plan.fit.afterVerdict.toLowerCase()
+  const observed = plan.fit.observedPeakGb
+  const effectiveGb = observed != null && observed > plan.fit.afterGb && plan.changes.length === 0
+    ? observed
+    : plan.fit.afterGb
+  const pct = Math.min(100, Math.round((effectiveGb / budget) * 100))
+  const observedOver = observed != null && observed >= budget * 0.98 && plan.changes.length === 0
+  const observedTight = observed != null && observed >= budget * 0.90 && plan.changes.length === 0
+  const verdict = observedOver ? 'over' : observedTight && plan.fit.afterVerdict.toLowerCase() === 'fits'
+    ? 'tight'
+    : plan.fit.afterVerdict.toLowerCase()
   const cls = verdict === 'over' ? 'over' : verdict === 'tight' ? 'tight' : ''
   const pillCls = verdict === 'over' ? 'danger' : verdict === 'tight' ? 'warn' : 'ok'
+  const observedPart = observed != null && observed > 0
+    ? ` · ${aiEsc('vramObservedLabel')}: <strong dir="ltr">${observed.toFixed(1)} GB</strong>`
+    : ''
   return `
     <div class="bw-ai-vram-bar">
       <div class="bw-ai-vram-row">
-        <span>${aiEsc('vramEstimate')}: <strong dir="ltr">${plan.fit.beforeGb.toFixed(1)} → ${plan.fit.afterGb.toFixed(1)} / ${plan.fit.budgetGb.toFixed(1)} GB</strong></span>
-        <span class="bw-ai-pill ${pillCls}">${esc(verdictText(plan.fit.afterVerdict))}</span>
+        <span>${aiEsc('vramEstimate')}: <strong dir="ltr">${plan.fit.beforeGb.toFixed(1)} → ${plan.fit.afterGb.toFixed(1)} / ${plan.fit.budgetGb.toFixed(1)} GB</strong>${observedPart}</span>
+        <span class="bw-ai-pill ${pillCls}">${esc(verdictText(verdict))}</span>
       </div>
       <div class="bw-ai-vram-track" aria-hidden="true">
         <div class="bw-ai-vram-fill ${cls}" style="width:${pct}%"></div>
@@ -131,7 +148,7 @@ export function renderRecommendModal(): string {
             <span class="bw-ai-pill">${aiEsc('confidenceLabel', Math.round(plan.confidence * 100))} · ${esc(riskText(plan.risk))}</span>
           </div>
           ${renderVramBar(plan)}
-          ${renderDiffChecklist(plan, selected, 'modal')}
+          ${renderDiffChecklist(plan, selected, 'modal', session.findings.length > 0)}
         </div>` : ''}
 
         ${advisoriesHtml}

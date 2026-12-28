@@ -213,3 +213,66 @@ test('assistant.css relies on Black Wall theme tokens and supports RTL logical p
   assert.ok(css.includes('html[dir="rtl"]'), 'missing RTL rules')
   assert.ok(css.includes('inset-inline-end'), 'missing logical inline positioning')
 })
+
+test('Empty plan with active findings shows honest floor warning and observed VRAM peak', async () => {
+  state.config = { assistant: defaultAssistantSettings() }
+  const stressedSession = {
+    ...sampleSession,
+    recommendedPlan: {
+      ...sampleProposal,
+      changes: [],
+      fit: { beforeVerdict: 'fits', afterVerdict: 'fits', beforeGb: 5.5, afterGb: 5.5, budgetGb: 9.5, observedPeakGb: 9.73 },
+      advisories: [{ id: 'at_safe_floor', severity: 'info', textEn: 'At safe floor', textAr: 'وصل لأخف حد آمن' }],
+    },
+  }
+  aiStore.overview = { canUndo: true, sessions: [stressedSession], auditCount: 1, kbCount: 276, profile: null, modelStatus: null }
+  aiStore.openRecommendation(stressedSession)
+
+  for (const lang of ['en', 'ar']) {
+    await setLanguage(lang, null)
+    const html = renderRecommendModal()
+    assert.ok(html.includes('bw-ai-banner warn'), `${lang}: expected honest warn banner instead of ok`)
+    assert.ok(!html.includes(aiStr('noChangesNeeded')), `${lang}: must NOT show noChangesNeeded when findings exist`)
+    assert.ok(html.includes('9.7 GB'), `${lang}: expected observed peak VRAM display`)
+  }
+  aiStore.recommendOpen = false
+  await setLanguage('en', null)
+})
+
+test('Local AI tab renders opt-in llama-server download button only when missing', async () => {
+  state.config = { assistant: defaultAssistantSettings() }
+  aiStore.drawerOpen = true
+  aiStore.activeTab = 'model'
+  aiStore.overview = {
+    canUndo: false,
+    sessions: [],
+    auditCount: 0,
+    kbCount: 276,
+    profile: null,
+    modelStatus: {
+      activeModelId: 'qwen3-4b',
+      recommendedModelId: 'qwen3-4b',
+      installedPath: null,
+      installedSizeMb: null,
+      sidecarBinaryFound: false,
+      sidecarPath: null,
+      sidecarRunning: false,
+      mode: 'deterministic_offline',
+      catalog: [],
+    },
+  }
+  for (const lang of ['en', 'ar']) {
+    await setLanguage(lang, null)
+    const html = renderAssistantDrawer()
+    assert.ok(html.includes('data-ai-action="download-sidecar"'), `${lang}: missing download-sidecar button`)
+    assert.ok(html.includes(aiStr('sidecarOptInNote')), `${lang}: missing opt-in note`)
+  }
+
+  aiStore.overview.modelStatus.sidecarBinaryFound = true
+  aiStore.overview.modelStatus.sidecarPath = 'C:\\test\\runtime\\llama-server.exe'
+  const readyHtml = renderAssistantDrawer()
+  assert.ok(!readyHtml.includes('data-ai-action="download-sidecar"'), 'button should hide once sidecar installed')
+  assert.ok(readyHtml.includes('llama-server.exe'))
+  aiStore.drawerOpen = false
+  await setLanguage('en', null)
+})
