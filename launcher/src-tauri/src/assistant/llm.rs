@@ -153,19 +153,23 @@ pub struct ChatMessage {
 #[serde(tag = "tool", rename_all = "snake_case")]
 enum LlmToolCall {
     ProposePlan {
+        #[serde(default)]
         goal: String,
         #[serde(default)]
         explanation: String,
     },
     ExplainSetting {
+        #[serde(default)]
         key: String,
     },
     ExplainFinding {
+        #[serde(default)]
         finding_id: String,
     },
     SummarizeSession,
     DiagnoseStutter,
     Answer {
+        #[serde(default)]
         text: String,
         #[serde(default)]
         cited_keys: Vec<String>,
@@ -224,9 +228,11 @@ impl SidecarGovernor {
             *guard = None;
         }
 
-        // Memory guard: check available OS RAM before spawning sidecar.
+        // Memory guard (mmap-aware): require a safe free-RAM floor without falsely blocking
+        // 9–10 GB UMA handhelds like Legion Go when llama-server maps GGUF weights via mmap.
         if let Some(avail) = available_os_ram_bytes() {
-            let need = fs::metadata(model_path).map_or(2_000_000_000, |m| m.len() + 700_000_000);
+            let file_len = fs::metadata(model_path).map_or(2_500_000_000, |m| m.len());
+            let need = (file_len / 2).clamp(1_000_000_000, 1_800_000_000);
             ensure!(
                 avail >= need,
                 "Not enough free RAM ({:.1} GB free) to load local LLM safely.",
@@ -257,6 +263,13 @@ impl SidecarGovernor {
             "2048",
             "--threads",
             &threads.to_string(),
+            "--parallel",
+            "1",
+            "--no-webui",
+            "--reasoning",
+            "off",
+            "--gpu-layers",
+            "0",
             "--api-key",
             &token,
         ])
@@ -279,15 +292,15 @@ impl SidecarGovernor {
             )
         })?;
 
-        // Wait up to 15s for loopback /health readiness (Qwen3-4B Q4_K_M cold load ~4–8s).
+        // Wait up to 30s for loopback /health readiness (Qwen3-4B Q4_K_M cold load ~4–12s).
         let client = Client::builder().timeout(Duration::from_secs(2)).build()?;
         let health_url = format!("http://127.0.0.1:{port}/health");
         let mut ready = false;
-        for _ in 0..60 {
+        for _ in 0..120 {
             if matches!(child.try_wait(), Ok(Some(_))) {
                 break;
             }
-            if let Ok(resp) = client.get(&health_url).send()
+            if let Ok(resp) = client.get(&health_url).bearer_auth(&token).send()
                 && resp.status().is_success()
             {
                 ready = true;
@@ -788,11 +801,26 @@ pub(crate) fn extract_verified_sidecar_zip(zip_path: &Path, dest_dir: &Path) -> 
         let meta = fs::metadata(&staged_exe).map_err(|_| {
             anyhow!("Verified archive did not contain required binary '{exe_name}'.")
         })?;
+        // Modern llama.cpp Windows builds ship `llama-server.exe` as a ~10 KB PE launcher stub
+        // backed by `llama-server-impl.dll` + `llama.dll` + `ggml*.dll` (>= 1 MB total).
         ensure!(
-            meta.is_file() && meta.len() >= 64 * 1024,
+            meta.is_file() && meta.len() >= 4 * 1024,
             "Extracted '{exe_name}' is unexpectedly small ({} bytes).",
             meta.len()
         );
+        if meta.len() < 64 * 1024 {
+            let has_runtime_lib = staged_files.iter().any(|name| {
+                let l = name.to_ascii_lowercase();
+                l == "llama-server-impl.dll"
+                    || l == "llama.dll"
+                    || l.starts_with("libllama.so")
+            });
+            ensure!(
+                has_runtime_lib && total_extracted >= 1_000_000,
+                "Extracted '{exe_name}' stub ({} bytes) is missing its sibling llama runtime libraries.",
+                meta.len()
+            );
+        }
 
         let mut exe_file = File::open(&staged_exe)?;
         let mut magic = [0u8; 4];
@@ -1286,7 +1314,8 @@ fn execute_verified_tool_call(
                 "max-smoothness" | "max_smoothness" | "fps" => Goal::MaxSmoothness,
                 "visual-quality" | "visual_quality" | "quality" => Goal::VisualQuality,
                 "handheld" | "battery" => Goal::Handheld,
-                _ => Goal::Balanced,
+                "balanced" => Goal::Balanced,
+                _ => profile.recommended_goal,
             };
             match run_engine(parsed_goal, true) {
                 Ok(plan) => {
@@ -1742,7 +1771,7 @@ fn query_sidecar_tool(
             {"role": "user", "content": user_text}
         ],
         "temperature": 0.1,
-        "max_tokens": 180,
+        "max_tokens": 384,
         "chat_template_kwargs": { "enable_thinking": false },
         "response_format": {
             "type": "json_schema",
@@ -1750,7 +1779,7 @@ fn query_sidecar_tool(
         }
     });
 
-    let client = Client::builder().timeout(Duration::from_secs(20)).build()?;
+    let client = Client::builder().timeout(Duration::from_secs(45)).build()?;
     let payload = serde_json::to_vec(&body)?;
     let raw = client
         .post(format!("http://127.0.0.1:{port}/v1/chat/completions"))
@@ -1764,8 +1793,14 @@ fn query_sidecar_tool(
 
     let content = resp["choices"][0]["message"]["content"]
         .as_str()
-        .context("Missing content in sidecar reply")?;
-    let parsed: LlmToolCall = serde_json::from_str(content)?;
+        .context("Missing content in sidecar reply")?
+        .trim();
+    let trimmed = content
+        .strip_prefix("```json")
+        .or_else(|| content.strip_prefix("```"))
+        .map(|s| s.trim().trim_end_matches("```").trim())
+        .unwrap_or(content);
+    let parsed: LlmToolCall = serde_json::from_str(trimmed)?;
     Ok(parsed)
 }
 
@@ -2030,7 +2065,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let exe_name = if cfg!(windows) { "llama-server.exe" } else { "llama-server" };
 
-        // 1) Good ZIP
+        // 1) Good ZIP (monolithic binary)
         let good_zip = tmp.path().join("good.zip");
         {
             let file = File::create(&good_zip).unwrap();
@@ -2057,6 +2092,51 @@ mod tests {
             assert!(dest.join("ggml.dll").is_file());
         }
 
+        // 1b) Good thin-stub ZIP (llama.cpp b13762 layout: 10 KB llama-server.exe + llama-server-impl.dll)
+        let stub_zip = tmp.path().join("stub.zip");
+        {
+            let file = File::create(&stub_zip).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file(exe_name, SimpleFileOptions::default()).unwrap();
+            let mut stub = vec![0u8; 10_240];
+            if cfg!(windows) {
+                stub[0] = b'M';
+                stub[1] = b'Z';
+            } else {
+                stub[..4].copy_from_slice(b"\x7fELF");
+            }
+            z.write_all(&stub).unwrap();
+            let lib_name = if cfg!(windows) { "llama-server-impl.dll" } else { "libllama.so.0" };
+            z.start_file(lib_name, SimpleFileOptions::default()).unwrap();
+            let mut lib = vec![0u8; 1_100_000];
+            if cfg!(windows) {
+                lib[0] = b'M';
+                lib[1] = b'Z';
+            }
+            z.write_all(&lib).unwrap();
+            z.finish().unwrap();
+        }
+        let dest_stub = tmp.path().join("runtime-stub");
+        assert!(extract_verified_sidecar_zip(&stub_zip, &dest_stub).is_ok());
+
+        // 1c) Bare 10 KB stub WITHOUT sibling runtime libraries must be REJECTED
+        let bare_stub_zip = tmp.path().join("bare-stub.zip");
+        {
+            let file = File::create(&bare_stub_zip).unwrap();
+            let mut z = zip::ZipWriter::new(file);
+            z.start_file(exe_name, SimpleFileOptions::default()).unwrap();
+            let mut stub = vec![0u8; 10_240];
+            if cfg!(windows) {
+                stub[0] = b'M';
+                stub[1] = b'Z';
+            } else {
+                stub[..4].copy_from_slice(b"\x7fELF");
+            }
+            z.write_all(&stub).unwrap();
+            z.finish().unwrap();
+        }
+        assert!(extract_verified_sidecar_zip(&bare_stub_zip, &tmp.path().join("r1c")).is_err());
+
         // 2) Zip-slip traversal rejected
         let slip_zip = tmp.path().join("slip.zip");
         {
@@ -2078,5 +2158,18 @@ mod tests {
             z.finish().unwrap();
         }
         assert!(extract_verified_sidecar_zip(&bad_magic_zip, &tmp.path().join("r3")).is_err());
+
+        // 4) Optional real-archive integration check when BLACKWALL_TEST_SIDECAR_ZIP is provided
+        if let Ok(real_zip) = std::env::var("BLACKWALL_TEST_SIDECAR_ZIP") {
+            let real_dest = tmp.path().join("real-runtime");
+            let exe = extract_verified_sidecar_zip(Path::new(&real_zip), &real_dest)
+                .expect("real official llama-server ZIP must extract cleanly");
+            let status = Command::new(&exe)
+                .current_dir(&real_dest)
+                .arg("--version")
+                .status()
+                .expect("spawn extracted llama-server --version");
+            assert!(status.success(), "extracted llama-server --version must exit 0");
+        }
     }
 }
