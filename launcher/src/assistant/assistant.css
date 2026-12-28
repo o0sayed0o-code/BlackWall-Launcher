@@ -167,6 +167,10 @@
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   color: var(--fg-muted);
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .bw-ai-popover-summary {
@@ -451,6 +455,13 @@ html[dir="rtl"] .bw-ai-drawer {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.bw-ai-spec-v.is-wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.45;
 }
 
 .bw-ai-goals {

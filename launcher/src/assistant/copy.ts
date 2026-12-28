@@ -143,7 +143,7 @@ const DICT: Record<string, BiEntry> = {
     'Optional: nothing is downloaded automatically unless you explicitly click Download below.',
     'اختياري بالكامل: لا يتم تنزيل أي ملف تلقائياً إلا عند ضغطك على زر التنزيل أدناه.',
   ],
-  downloadSidecarBtn: ['Download llama-server (~35 MB · SHA-256)', 'تنزيل محرك llama-server (~35 MB · تحقق SHA-256)'],
+  downloadSidecarBtn: ['Download llama-server (~27 MB · SHA-256)', 'تنزيل محرك llama-server (~27 MB · تحقق SHA-256)'],
   downloadingSidecar: ['Downloading llama-server… {0}%', 'جاري تنزيل محرك llama-server… {0}%'],
   verifyingSidecar: ['Verifying SHA-256 & extracting…', 'جاري التحقق من SHA-256 وفك الضغط…'],
   sidecarDownloadedToast: [

@@ -42,8 +42,14 @@ const MAX_MODEL_DOWNLOAD_BYTES: u64 = 4_500_000_000; // 4.5 GB safety cap
 const MAX_SIDECAR_DOWNLOAD_BYTES: u64 = 250 * 1024 * 1024; // 250 MB safety cap
 const MAX_SIDECAR_EXTRACTED_BYTES: u64 = 400 * 1024 * 1024; // 400 MB zip-bomb cap
 const MAX_SIDECAR_ZIP_ENTRIES: usize = 256;
-const LLAMA_CPP_LATEST_RELEASE_API: &str =
-    "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
+const LLAMA_CPP_RELEASES_WEB: &str = "https://github.com/ggml-org/llama.cpp/releases";
+/// Pinned official `ggml-org/llama.cpp` Windows x64 CPU release + verified SHA-256.
+/// Uses direct `github.com/releases/download` (zero `api.github.com` 403 rate limits!).
+const PINNED_SIDECAR_WIN_NAME: &str = "llama-b13762-bin-win-cpu-x64.zip";
+const PINNED_SIDECAR_WIN_URL: &str =
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13762/llama-b13762-bin-win-cpu-x64.zip";
+const PINNED_SIDECAR_WIN_SHA256: &str =
+    "cfce628e9e7cd1b917cbfe371a20664ae53ac45dda018f9acca37d7a74f00dfe";
 const USER_AGENT: &str = "BlackWall-Launcher/1.3.1";
 
 #[derive(Clone, Debug, Serialize)]
@@ -465,20 +471,6 @@ fn is_allowed_github_url(url: &str) -> bool {
         )
 }
 
-#[derive(Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    assets: Vec<GithubAsset>,
-}
-
-#[derive(Deserialize)]
-struct GithubAsset {
-    name: String,
-    browser_download_url: String,
-    #[serde(default)]
-    digest: Option<String>,
-}
-
 fn parse_valid_sha256_hex(raw: &str) -> Option<String> {
     let trimmed = raw
         .trim()
@@ -492,27 +484,75 @@ fn parse_valid_sha256_hex(raw: &str) -> Option<String> {
     }
 }
 
-fn parse_sha256_from_sums(sums_text: &str, filename: &str) -> Option<String> {
-    for line in sums_text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.split_whitespace();
-        let hash = parts.next()?;
-        let name = parts.next()?.trim_start_matches('*');
-        let base_name = name.rsplit(['/', '\\']).next().unwrap_or(name);
-        if base_name.eq_ignore_ascii_case(filename)
-            && let Some(valid) = parse_valid_sha256_hex(hash)
-        {
-            return Some(valid);
+fn parse_expanded_assets_html(html: &str, suffix: &str) -> Option<(String, String, String)> {
+    let pattern = format!(
+        r#"href="(/ggml-org/llama\.cpp/releases/download/[^"]+/(llama-[^"<>]+{}))"[\s\S]{{0,2400}}?sha256:([0-9a-fA-F]{{64}})"#,
+        regex::escape(suffix)
+    );
+    let re = Regex::new(&pattern).ok()?;
+    let cap = re.captures(html)?;
+    let url = format!("https://github.com{}", &cap[1]);
+    let name = cap[2].to_owned();
+    let sha = parse_valid_sha256_hex(&cap[3])?;
+    if is_allowed_github_url(&url) {
+        Some((name, url, sha))
+    } else {
+        None
+    }
+}
+
+/// Fallback release discovery via GitHub web release HTML (`github.com/releases`, never `api.github.com`),
+/// scanning recent `b<digits>` binary release tags and requiring an embedded 64-hex SHA-256 digest.
+fn discover_sidecar_from_github_web(client: &Client) -> Result<(String, String, String)> {
+    let suffix = if cfg!(windows) {
+        "-bin-win-cpu-x64.zip"
+    } else {
+        "-bin-ubuntu-x64.zip"
+    };
+    let page = client
+        .get(LLAMA_CPP_RELEASES_WEB)
+        .send()
+        .context("Could not reach official ggml-org/llama.cpp releases page")?
+        .error_for_status()
+        .context("GitHub releases page returned HTTP error")?
+        .text()
+        .context("Reading GitHub releases page")?;
+
+    let re_tag = Regex::new(r#"/ggml-org/llama\.cpp/releases/tag/(b\d+)"#)?;
+    let mut tags: Vec<String> = Vec::new();
+    for cap in re_tag.captures_iter(&page) {
+        let t = cap[1].to_owned();
+        if !tags.contains(&t) {
+            tags.push(t);
+            if tags.len() >= 6 {
+                break;
+            }
         }
     }
-    None
+
+    for tag in tags {
+        let assets_url = format!(
+            "https://github.com/ggml-org/llama.cpp/releases/expanded_assets/{tag}"
+        );
+        if !is_allowed_github_url(&assets_url) {
+            continue;
+        }
+        if let Ok(resp) = client.get(&assets_url).send()
+            && resp.status().is_success()
+            && let Ok(html) = resp.text()
+            && let Some(found) = parse_expanded_assets_html(&html, suffix)
+        {
+            return Ok(found);
+        }
+    }
+
+    bail!("Could not locate a SHA-256 verified llama-server release archive on GitHub.")
 }
 
 /// Explicit user-triggered `llama-server` sidecar download from official `ggml-org/llama.cpp`
 /// GitHub Releases with mandatory fail-closed SHA-256 verification.
+/// Uses the cryptographically pinned official direct release URL first (ZERO `api.github.com`
+/// calls, immune to 403 rate limits!), with a web-release fallback if rotated.
 /// NEVER invoked automatically — ONLY runs when the user clicks Download in the Local AI tab!
 pub fn download_sidecar_with_progress(
     base: &Path,
@@ -541,84 +581,49 @@ pub fn download_sidecar_with_progress(
         .redirect(redirect_policy)
         .build()?;
 
-    ensure!(
-        is_allowed_github_url(LLAMA_CPP_LATEST_RELEASE_API),
-        "Invalid release API URL."
-    );
-    let raw_release = client
-        .get(LLAMA_CPP_LATEST_RELEASE_API)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .send()
-        .context("Could not query official ggml-org/llama.cpp releases")?
-        .error_for_status()
-        .context("GitHub release API returned HTTP error")?
-        .bytes()
-        .context("Reading llama.cpp GitHub release metadata")?;
-    let release: GithubRelease = serde_json::from_slice(&raw_release)
-        .context("Parsing llama.cpp GitHub release metadata")?;
-
-    let asset = release
-        .assets
-        .iter()
-        .find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            if cfg!(windows) {
-                n.starts_with("llama-") && n.ends_with("-bin-win-cpu-x64.zip")
-            } else {
-                n.starts_with("llama-") && n.ends_with("-bin-ubuntu-x64.zip")
+    let (asset_name, download_url, expected_sha, mut resp) = if cfg!(windows) {
+        ensure!(
+            is_allowed_github_url(PINNED_SIDECAR_WIN_URL),
+            "Invalid pinned sidecar URL."
+        );
+        let pinned_sha = parse_valid_sha256_hex(PINNED_SIDECAR_WIN_SHA256)
+            .context("Invalid pinned SHA-256 digest.")?;
+        match client.get(PINNED_SIDECAR_WIN_URL).send() {
+            Ok(r) if r.status().is_success() => (
+                PINNED_SIDECAR_WIN_NAME.to_owned(),
+                PINNED_SIDECAR_WIN_URL.to_owned(),
+                pinned_sha,
+                r,
+            ),
+            _ => {
+                let (name, url, sha) = discover_sidecar_from_github_web(&client)?;
+                let r = client
+                    .get(&url)
+                    .send()
+                    .context("Could not download llama-server archive")?
+                    .error_for_status()
+                    .context("llama-server archive download returned HTTP error")?;
+                (name, url, sha, r)
             }
-        })
-        .with_context(|| {
-            format!(
-                "No official CPU x64 llama-server archive found in release {}.",
-                release.tag_name
-            )
-        })?;
-
+        }
+    } else {
+        let (name, url, sha) = discover_sidecar_from_github_web(&client)?;
+        let r = client
+            .get(&url)
+            .send()
+            .context("Could not download llama-server archive")?
+            .error_for_status()
+            .context("llama-server archive download returned HTTP error")?;
+        (name, url, sha, r)
+    };
     ensure!(
-        is_allowed_github_url(&asset.browser_download_url),
+        is_allowed_github_url(&download_url),
         "Blocked non-GitHub sidecar download URL."
     );
 
-    // Mandatory fail-closed SHA-256 discovery:
-    // 1) GitHub Release asset `digest: "sha256:<hex>"`
-    // 2) Fallback: sibling SHA256SUMS file in the same release
-    let mut expected_sha = asset
-        .digest
-        .as_deref()
-        .and_then(parse_valid_sha256_hex);
-
-    if expected_sha.is_none()
-        && let Some(sums_asset) = release.assets.iter().find(|a| {
-            let n = a.name.to_ascii_lowercase();
-            n == "sha256sums"
-                || n == "sha256sums.txt"
-                || n == format!("{}.sha256", asset.name.to_ascii_lowercase())
-        })
-        && is_allowed_github_url(&sums_asset.browser_download_url)
-    {
-        if let Ok(resp) = client.get(&sums_asset.browser_download_url).send()
-            && resp.status().is_success()
-            && let Ok(text) = resp.text()
-        {
-            expected_sha = parse_sha256_from_sums(&text, &asset.name);
-        }
-    }
-
-    let expected_sha = expected_sha.context(
-        "Refusing to install llama-server without a verified SHA-256 checksum from GitHub Releases.",
-    )?;
-
     let runtime_dir = sidecar_runtime_dir(base);
     fs::create_dir_all(&runtime_dir)?;
-    let part_zip = runtime_dir.join(format!("{}.part", asset.name));
-
-    let mut resp = client
-        .get(&asset.browser_download_url)
-        .send()
-        .context("Could not download llama-server archive")?
-        .error_for_status()
-        .context("llama-server archive download returned HTTP error")?;
+    let part_zip = runtime_dir.join(format!("{asset_name}.part"));
 
     let total = resp.content_length();
     if let Some(len) = total {
@@ -679,7 +684,7 @@ pub fn download_sidecar_with_progress(
         let _ = fs::remove_file(&part_zip);
         bail!(
             "SHA-256 verification failed for {} (expected {}, got {}).",
-            asset.name,
+            asset_name,
             expected_sha,
             actual_sha
         );
@@ -2000,11 +2005,10 @@ mod tests {
 
     #[test]
     fn sidecar_security_checks_allowlist_sha256_and_zip_extraction() {
+        assert!(is_allowed_github_url(PINNED_SIDECAR_WIN_URL));
+        assert!(parse_valid_sha256_hex(PINNED_SIDECAR_WIN_SHA256).is_some());
         assert!(is_allowed_github_url(
-            "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
-        ));
-        assert!(is_allowed_github_url(
-            "https://objects.githubusercontent.com/github-production-release-asset/llama.zip"
+            "https://release-assets.githubusercontent.com/github-production-release-asset/llama.zip"
         ));
         assert!(!is_allowed_github_url("http://github.com/ggml-org/llama.cpp"));
         assert!(!is_allowed_github_url("https://evil.example.com/llama.zip"));
@@ -2014,10 +2018,12 @@ mod tests {
             parse_valid_sha256_hex(&format!("sha256:{sha}")),
             Some(sha.clone())
         );
-        assert_eq!(
-            parse_sha256_from_sums(&format!("{sha}  *llama-b5000-bin-win-cpu-x64.zip\n"), "llama-b5000-bin-win-cpu-x64.zip"),
-            Some(sha)
+        let sample_html = format!(
+            r#"<a href="/ggml-org/llama.cpp/releases/download/b13762/llama-b13762-bin-win-cpu-x64.zip">dl</a><span>sha256:{sha}</span>"#
         );
+        let parsed = parse_expanded_assets_html(&sample_html, "-bin-win-cpu-x64.zip").unwrap();
+        assert_eq!(parsed.0, "llama-b13762-bin-win-cpu-x64.zip");
+        assert_eq!(parsed.2, sha);
         assert!(parse_valid_sha256_hex("not-a-hash").is_none());
 
         // Test ZIP extraction: valid PE binary + DLL succeeds, zip-slip & non-MZ fail!

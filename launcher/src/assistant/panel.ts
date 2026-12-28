@@ -244,7 +244,7 @@ function renderModelTab(): string {
       <p class="bw-ai-diff-reason">${aiEsc('modelNotice')}</p>
       <div class="bw-ai-spec">
         <div class="bw-ai-spec-k">${aiEsc('sidecarStatusLabel')}</div>
-        <div class="bw-ai-spec-v">${ms?.sidecarBinaryFound ? aiEsc('sidecarFound') : aiEsc('sidecarMissing')}</div>
+        <div class="bw-ai-spec-v is-wrap">${ms?.sidecarBinaryFound ? aiEsc('sidecarFound') : aiEsc('sidecarMissing')}</div>
         ${ms?.sidecarPath ? `<div class="bw-ai-popover-key" dir="ltr" style="margin-top:4px">${esc(ms.sidecarPath)}</div>` : ''}
       </div>
       ${!ms?.sidecarBinaryFound ? `
