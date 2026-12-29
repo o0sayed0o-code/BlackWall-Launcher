@@ -2,6 +2,18 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.4.1 (2026-12-29)
+
+1. **Bulletproof VISE v1.2.1 Pure-Rust Installer & Per-Mod `ExtractRule` Engine (`launcher/src-tauri/src/mods/{catalog,catalog_data}.rs`, `mods.rs`)**
+   - Fixed the VISE v1.2.1 installation failure caused by bundled `Install-VISE.cmd` by safely skipping helper scripts/executables while keeping strict zip-slip and zero-payload rejection.
+   - Added dedicated `ExtractRule::ViseBundle` (binary-marker verification, `.vise-install-manifest.json` generation, `ViceHook.ini` Scroll Lock default, user config & `mods/` preservation) plus `Subdir`, `KeepDirs`, `OnlyFiles`, and `AutoStrip` rules verified end-to-end against real upstream mod archives.
+   - Upgraded downloads to streamed `NamedTempFile` (64 KiB buffer, 750 MiB cap) and added `git.gtahub.st` Forgejo release + `SHA256SUMS.txt` support alongside GitHub web releases.
+
+2. **Full 49-Mod AmericasLauncher-Grade Catalog & Click-to-Inspect Details Panel (`launcher/src/{mods-catalog.ts,pages/mods.ts,mods.css}`, `launcher/src-tauri/src/assistant/{llm,mod}.rs`)**
+   - Expanded the curated catalog from 19 to **49 live-verified mods** (all 43 AmericasLauncher built-ins + 6 verified community mods across 6 categories: 36 one-click auto-installs + 13 external official releases).
+   - Redesigned **Mods → Mods Catalog** into an AmericasLauncher-style category-grouped browser with a sticky click-to-inspect **Mod Details Inspector** (bilingual About, What's Included checklist, specs grid, 1-click missing-loader installer, conflict alerts, progress bar, and Rollback).
+   - Synced Offline AI Assistant (`explain_mod` / `check_mod_conflicts`) dynamically with all 49 mods and preserved **0 bytes diff** across all shader & cache files.
+
 ## v1.4.0 (2026-12-29)
 
 1. **Safe NVIDIA, VRAM Stability, Opt-In XeMFG & Prepare Shaders RAM Guard (Adapted from `recompdev/tequila v0.8.2`, GPL-3.0-or-later)**

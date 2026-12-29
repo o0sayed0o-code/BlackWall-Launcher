@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.1 - Black Wall v1.4.1 (VISE 1.2.1 Fix, Full 49-Mod AmericasLauncher-Grade Catalog & Click-to-Inspect Details)
+
+**Upgrading from Black Wall v1.4.0 to v1.4.1.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's stable AMD path untouched.
+
+### Bulletproof VISE v1.2.1 Installer & Per-Mod Archive Layout Engine (`mods/catalog.rs`)
+
+- **Fixed VISE v1.2.1 Installation (`ExtractRule::ViseBundle`):** Fixed the `Archive contains a blocked executable/script file: Install-VISE.cmd` failure by safely **skipping** bundled helper scripts/executables (`.cmd`, `.bat`, `.ps1`, `.exe`, `.sh`) instead of aborting valid archives (while still rejecting zip-slip traversal and executable-only archives).
+- **Verified Pure-Rust VISE 1.2.1 Setup:** Extracts only the verified VISE runtime (`xinput1_4.dll`, `vise_core.dll`, `ViceHook.dll`, `vise-bundle.json`, `vise.ini`, `profiles/`, `plugins/`, `scripts/`), checks VISE proxy binary markers, preserves existing user `vise.ini` / `mods/`, configures `ViceHook.ini` (`reload_key=145`), and writes `.vise-install-manifest.json` (`vise.installer_manifest.v1`) so **Installed → VISE** detects it immediately with `can_toggle: true` and 0 warnings.
+- **Exact Per-Mod `ExtractRule` & Streamed Temp-File Downloads:** Added `AutoStrip`, `Subdir(...)`, `KeepDirs(...)`, `OnlyFiles(...)`, and `ViseBundle` rules verified live against real upstream ZIPs, streamed disk downloads (up to 750 MiB with ~64 KiB RAM footprint for PandaMart ~284 MB & VI Emotes ~567 MB), `git.gtahub.st` Forgejo release + `SHA256SUMS.txt` support (`World Smith Trainer VI` & `JF PC Native Controls`), automatic user config preservation (`Kerosene/settings.ini`, `vise.ini`, `pandamart.ini`, `*.toml`), and expanded allowlist (`.opus`, `.tsv`, `.zcd`, `.zdr`, `.ztyp`).
+
+### Full 49-Mod AmericasLauncher-Grade Catalog & Click-to-Inspect Details UI (`catalog_data.rs`, `mods-catalog.ts`, `pages/mods.ts`, `mods.css`)
+
+- **49 Live-Verified Mods (All 43 AmericasLauncher Built-Ins + 6 Community Mods):** Organized across 6 clean catalog categories (`Loaders (3)`, `Trainers (9)`, `PC Fixes & QoL (16)`, `Phone Apps (11)`, `World & Fun (8)`, `Multiplayer (2)`) — **36** one-click SHA-256-verified auto-install mods + **13** external official installer releases.
+- **AmericasLauncher-Style Grouped Catalog + Sticky Details Inspector:** Clicking any mod opens its rich bilingual Arabic/English Details panel showing full description, **What's Included** contents checklist, target install directory, approximate download size, hotkeys, performance impact, conflict warnings, a 1-click **"Install Required Loader First"** helper when `VISE`/`ViceHook` is missing, plus Install / Update / Rollback / Repository actions.
+- **Prominent Catalog Discovery:** Added a direct 49-mod catalog launchpad banner inside `Installed` and kept sleek bilingual `NEW` / `جديد` badges across every new tab and feature.
+- **Offline AI Assistant Sync (`assistant/llm.rs`):** Synced `explain_mod` and `check_mod_conflicts` dynamically across all 49 verified mods with full included-files breakdown.
+
 ## 1.4.0 - Black Wall v1.4.0 (NVIDIA & VRAM Stability, Curated 19-Mod Catalog + VISE 1.2.1, XeMFG & AI Sync)
 
 **Upgrading from Black Wall v1.3.2 to v1.4.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's rock-solid VODKA v0.9.2 AMD path untouched (Tequila's experimental AMD edits are intentionally excluded).

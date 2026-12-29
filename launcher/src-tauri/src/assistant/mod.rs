@@ -1,4 +1,4 @@
-//! Black Wall Offline AI Assistant (`v1.4.0`).
+//! Black Wall Offline AI Assistant (`v1.4.1`).
 //!
 //! Strict separation of powers:
 //! - Deterministic Knowledge Base (`kb`), Device Profiler (`profile`), Expert Engine (`engine`),

@@ -16,8 +16,8 @@ import { t as profileText } from '../i18n'
 import type { Config } from '../types'
 import type { ModProfiles } from '../mods'
 import {
-  type CatalogCategory, type CatalogProgress, type CatalogSubTab, type CatalogView,
-  renderModCatalog, renderModsSubTabs, renderViseQuickCard,
+  type CatalogCategory, type CatalogFilterOptions, type CatalogProgress, type CatalogSubTab, type CatalogView,
+  renderCatalogPromoBanner, renderModCatalog, renderModsSubTabs, renderViseQuickCard,
 } from '../mods-catalog'
 import { isArabicUi } from '../v14-stability-rows'
 
@@ -29,6 +29,8 @@ let catalogView: CatalogView | undefined
 let activeSubTab: CatalogSubTab = 'installed'
 let catalogCategory: CatalogCategory = 'all'
 let catalogSearch = ''
+let catalogSelectedId: string | null = null
+let catalogFilterOpts: CatalogFilterOptions = { autoOnly: false, installedOnly: false }
 let catalogProgress: CatalogProgress | null = null
 let catalogListenerAttached = false
 
@@ -187,14 +189,23 @@ let progress = ''
 
 function renderModsPage(): string {
   const installedCount = (state.mods?.mods.length ?? 0) + (state.mods?.vise?.plugins.length ?? 0)
-  const catalogCount = catalogView?.items.length ?? 19
+  const catalogCount = catalogView?.items.length ?? 49
   const busy = modsLocked()
   const subTabs = renderModsSubTabs(activeSubTab, catalogCount, installedCount)
   if (activeSubTab === 'catalog') {
-    return `<div class="mods-shell">${subTabs}${renderModCatalog(catalogView, catalogCategory, catalogSearch, busy, catalogProgress)}</div>`
+    return `<div class="mods-shell">${subTabs}${renderModCatalog(
+      catalogView,
+      catalogCategory,
+      catalogSearch,
+      busy,
+      catalogProgress,
+      catalogSelectedId,
+      catalogFilterOpts,
+    )}</div>`
   }
+  const promo = renderCatalogPromoBanner(catalogView)
   const viseCard = renderViseQuickCard(catalogView, busy, catalogProgress)
-  return `<div class="mods-shell">${subTabs}${viseCard}${renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, busy, { checks, progress })}</div>`
+  return `<div class="mods-shell">${subTabs}${promo}${viseCard}${renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, busy, { checks, progress })}</div>`
 }
 
 function repositoryDialog(path: string, source?: ModSource | null): Promise<{ repo: string | null; version: string } | undefined> {
@@ -334,6 +345,37 @@ async function runModAction(name: string, triggerBtn?: HTMLButtonElement): Promi
         catalogCategory = cat
         views.renderPane()
       }
+      break
+    }
+    case 'catalog-select': {
+      const modId = triggerBtn?.dataset.modId
+      if (modId) {
+        catalogSelectedId = modId
+        views.renderPane()
+        if (window.innerWidth < 960) {
+          el('catalog-detail-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+      }
+      break
+    }
+    case 'catalog-inspect': {
+      const modId = triggerBtn?.dataset.modId
+      if (modId) {
+        catalogSelectedId = modId
+        activeSubTab = 'catalog'
+        catalogCategory = 'all'
+        views.renderPane()
+      }
+      break
+    }
+    case 'catalog-toggle-auto': {
+      catalogFilterOpts = { ...catalogFilterOpts, autoOnly: !catalogFilterOpts.autoOnly }
+      views.renderPane()
+      break
+    }
+    case 'catalog-toggle-installed': {
+      catalogFilterOpts = { ...catalogFilterOpts, installedOnly: !catalogFilterOpts.installedOnly }
+      views.renderPane()
       break
     }
     case 'catalog-open': {

@@ -51,7 +51,7 @@ const PINNED_SIDECAR_WIN_URL: &str =
     "https://github.com/ggml-org/llama.cpp/releases/download/b13762/llama-b13762-bin-win-cpu-x64.zip";
 const PINNED_SIDECAR_WIN_SHA256: &str =
     "cfce628e9e7cd1b917cbfe371a20664ae53ac45dda018f9acca37d7a74f00dfe";
-const USER_AGENT: &str = "BlackWall-Launcher/1.4.0";
+const USER_AGENT: &str = "BlackWall-Launcher/1.4.1";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1419,6 +1419,7 @@ fn execute_verified_tool_call(
         }
         LlmToolCall::ExplainMod { mod_id } => {
             let catalog = crate::mods::catalog::list_catalog(base, config);
+            let total_mods = catalog.items.len();
             let needle = mod_id.trim().to_ascii_lowercase();
             let item = catalog.items.iter().find(|i| {
                 i.id.eq_ignore_ascii_case(&needle)
@@ -1428,9 +1429,14 @@ fn execute_verified_tool_call(
             let text = if let Some(m) = item {
                 if ar {
                     let status = if m.installed {
-                        format!("مثبّت{}", m.installed_version.as_deref().map_or(String::new(), |v| format!(" ({v})")))
+                        format!(
+                            "مثبّت{}",
+                            m.installed_version
+                                .as_deref()
+                                .map_or(String::new(), |v| format!(" ({v})"))
+                        )
                     } else {
-                        "غير مثبّت (متاح في تبويب المودات ← استعراض المودات)".into()
+                        "غير مثبّت (متاح في تبويب المودات ← كتالوج المودات)".into()
                     };
                     let req = if m.requires.is_empty() {
                         "لا يوجد (مستقل)".into()
@@ -1442,15 +1448,37 @@ fn execute_verified_tool_call(
                     } else {
                         m.conflicts_with.join(", ")
                     };
+                    let inc = m
+                        .includes_ar
+                        .iter()
+                        .map(|s| format!("  - {s}"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     format!(
-                        "• {} ({}) — الحالة: {}\n{}\n• ملاحظات: {}\n• الاختصارات: {} · المتطلبات: {} · التعارضات: {} · أثر الأداء: {}\n• رابط GitHub الموثّق: {}",
-                        m.name, m.latest_known_tag, status, m.summary_ar, m.notes_ar, m.hotkeys, req, conf, m.perf_impact, m.homepage_url
+                        "• {} ({}) — الحالة: {}\n{}\n• ماذا يحتوي:\n{}\n• ملاحظات: {}\n• الاختصارات: {} · المتطلبات: {} · التعارضات: {} · الحجم: {} · أثر الأداء: {}\n• الرابط الموثّق: {}",
+                        m.name,
+                        m.latest_known_tag,
+                        status,
+                        m.details_ar,
+                        inc,
+                        m.notes_ar,
+                        m.hotkeys,
+                        req,
+                        conf,
+                        m.approx_size,
+                        m.perf_impact,
+                        m.homepage_url
                     )
                 } else {
                     let status = if m.installed {
-                        format!("Installed{}", m.installed_version.as_deref().map_or(String::new(), |v| format!(" ({v})")))
+                        format!(
+                            "Installed{}",
+                            m.installed_version
+                                .as_deref()
+                                .map_or(String::new(), |v| format!(" ({v})"))
+                        )
                     } else {
-                        "Not installed (available in Mods → Browse Catalog)".into()
+                        "Not installed (available in Mods → Mods Catalog)".into()
                     };
                     let req = if m.requires.is_empty() {
                         "None (standalone)".into()
@@ -1462,15 +1490,36 @@ fn execute_verified_tool_call(
                     } else {
                         m.conflicts_with.join(", ")
                     };
+                    let inc = m
+                        .includes_en
+                        .iter()
+                        .map(|s| format!("  - {s}"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
                     format!(
-                        "• {} ({}) — Status: {}\n{}\n• Notes: {}\n• Hotkeys: {} · Requires: {} · Conflicts: {} · Perf impact: {}\n• Verified GitHub: {}",
-                        m.name, m.latest_known_tag, status, m.summary_en, m.notes_en, m.hotkeys, req, conf, m.perf_impact, m.homepage_url
+                        "• {} ({}) — Status: {}\n{}\n• What's included:\n{}\n• Notes: {}\n• Hotkeys: {} · Requires: {} · Conflicts: {} · Size: {} · Perf impact: {}\n• Verified link: {}",
+                        m.name,
+                        m.latest_known_tag,
+                        status,
+                        m.details_en,
+                        inc,
+                        m.notes_en,
+                        m.hotkeys,
+                        req,
+                        conf,
+                        m.approx_size,
+                        m.perf_impact,
+                        m.homepage_url
                     )
                 }
             } else if ar {
-                format!("لم أجد موداً باسم «{mod_id}» في كتالوج Black Wall الموثّق (19 موداً). افتح تبويب المودات ← استعراض المودات لتصفّح الكل.")
+                format!(
+                    "لم أجد موداً باسم «{mod_id}» في كتالوج Black Wall الموثّق ({total_mods} موداً). افتح تبويب المودات ← كتالوج المودات لتصفّح الكل."
+                )
             } else {
-                format!("No curated mod matching '{mod_id}' was found in Black Wall's 19-mod catalog. Open Mods → Browse Catalog to inspect all verified mods.")
+                format!(
+                    "No curated mod matching '{mod_id}' was found in Black Wall's {total_mods}-mod catalog. Open Mods → Mods Catalog to inspect all verified mods."
+                )
             };
             ChatMessage {
                 role: "assistant".into(),
@@ -1484,6 +1533,7 @@ fn execute_verified_tool_call(
         }
         LlmToolCall::CheckModConflicts => {
             let catalog = crate::mods::catalog::list_catalog(base, config);
+            let total_mods = catalog.items.len();
             let installed: Vec<_> = catalog.items.iter().filter(|i| i.installed).collect();
             let missing_deps: Vec<_> = installed
                 .iter()
@@ -1497,7 +1547,7 @@ fn execute_verified_tool_call(
             let mut lines = Vec::new();
             if ar {
                 lines.push(format!(
-                    "فحص المودات والكتالوج الموثّق (19 موداً في v1.4.0): {} مثبّتة · VISE: {} · ViceHook: {}",
+                    "فحص المودات والكتالوج الموثّق ({total_mods} موداً في v1.4.1): {} مثبّتة · VISE: {} · ViceHook: {}",
                     installed.len(),
                     if catalog.vise_installed {
                         if catalog.vise_enabled { "مثبّت ومفعّل" } else { "مثبّت ومتوقف" }
@@ -1527,10 +1577,12 @@ fn execute_verified_tool_call(
                 if missing_deps.is_empty() && conflicts.is_empty() {
                     lines.push("• النتيجة: لا توجد تعارضات أو متطلبات ناقصة بين المودات المثبّتة حالياً!".into());
                 }
-                lines.push("• يمكنك استعراض وتثبيت جميع المودات الـ 19 أو VISE 1.2.1 بأمان من تبويب Mods ← استعراض المودات.".into());
+                lines.push(format!(
+                    "• يمكنك استعراض وتثبيت جميع المودات الـ {total_mods} أو VISE 1.2.1 بأمان من تبويب المودات ← كتالوج المودات."
+                ));
             } else {
                 lines.push(format!(
-                    "Curated Mods & Conflict Check (19 catalog mods in v1.4.0): {} installed · VISE: {} · ViceHook: {}",
+                    "Curated Mods & Conflict Check ({total_mods} catalog mods in v1.4.1): {} installed · VISE: {} · ViceHook: {}",
                     installed.len(),
                     if catalog.vise_installed {
                         if catalog.vise_enabled { "installed & enabled" } else { "installed & disabled" }
@@ -1560,7 +1612,9 @@ fn execute_verified_tool_call(
                 if missing_deps.is_empty() && conflicts.is_empty() {
                     lines.push("• Result: Zero conflicts or missing loader requirements detected across installed mods!".into());
                 }
-                lines.push("• Browse and install any of the 19 verified mods or VISE 1.2.1 safely in Mods → Browse Catalog.".into());
+                lines.push(format!(
+                    "• Browse and install any of the {total_mods} verified mods or VISE 1.2.1 safely in Mods → Mods Catalog."
+                ));
             }
             ChatMessage {
                 role: "assistant".into(),
@@ -1925,7 +1979,7 @@ fn deterministic_intent_route(
     {
         return LlmToolCall::CheckModConflicts;
     }
-    // Check if query asks specifically about one of the 19 curated catalog mods
+        // Check if query asks specifically about one of the curated catalog mods
     for spec in crate::mods::catalog::catalog_specs() {
         let id_lc = spec.id.to_ascii_lowercase();
         let name_short = spec.name.split('(').next().unwrap_or(spec.name).trim().to_ascii_lowercase();
@@ -2596,6 +2650,6 @@ mod tests {
             "en",
         );
         assert!(conf_reply.verified);
-        assert!(conf_reply.text.contains("19 catalog mods"));
+        assert!(conf_reply.text.contains("49 catalog mods"));
     }
 }

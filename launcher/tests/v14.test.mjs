@@ -31,7 +31,7 @@ globalThis.document = {
 const { state } = await import('../src/state.ts')
 const { renderNewBadge, renderV14StabilitySection } = await import('../src/v14-stability-rows.ts')
 const {
-  filterCatalogItems, renderModCatalog, renderModsSubTabs, renderViseQuickCard,
+  filterCatalogItems, renderCatalogPromoBanner, renderModCatalog, renderModsSubTabs, renderViseQuickCard,
 } = await import('../src/mods-catalog.ts')
 
 const sampleCatalog = {
@@ -56,6 +56,12 @@ const sampleCatalog = {
       perfImpact: 'low',
       summaryEn: 'Official VISE v1.2.1 Script Extender.',
       summaryAr: 'حزمة VISE v1.2.1 الرسمية.',
+      detailsEn: 'Detailed VISE description.',
+      detailsAr: 'وصف تفصيلي لحزمة VISE.',
+      includesEn: ['vise_core.dll', 'xinput1_4.dll'],
+      includesAr: ['vise_core.dll', 'xinput1_4.dll'],
+      approxSize: '~26 MB',
+      sourceHost: 'git_hub',
       notesEn: '100% opt-in.',
       notesAr: 'اختياري بالكامل.',
       isNew: true,
@@ -187,26 +193,43 @@ test('renderV14StabilitySection renders all 5 options with NEW/جديد badges a
   await setLanguage('en', null)
 })
 
-test('Mods Catalog filters by category & bilingual search and renders VISE SHA-256 + conflict/rollback controls', async () => {
+test('Mods Catalog groups by category, filters & renders click-to-inspect Details Panel with SHA-256 + conflict/rollback controls', async () => {
   assert.equal(filterCatalogItems(sampleCatalog.items, 'all', '').length, 4)
   assert.equal(filterCatalogItems(sampleCatalog.items, 'trainers', '').length, 2)
+  assert.equal(filterCatalogItems(sampleCatalog.items, 'all', '', { autoOnly: true }).length, 3)
+  assert.equal(filterCatalogItems(sampleCatalog.items, 'all', '', { installedOnly: true }).length, 2)
   assert.equal(filterCatalogItems(sampleCatalog.items, 'all', 'تطبيق تسوق').length, 1)
   assert.equal(filterCatalogItems(sampleCatalog.items, 'all', 'F5').length, 1)
 
   for (const lang of ['en', 'ar']) {
     await setLanguage(lang, null)
-    const tabs = renderModsSubTabs('catalog', 19, 2)
+    const tabs = renderModsSubTabs('catalog', 49, 2)
     assert.ok(tabs.includes(lang === 'ar' ? 'جديد' : 'NEW'))
+    assert.ok(tabs.includes('49'))
+
+    const promo = renderCatalogPromoBanner(sampleCatalog)
+    assert.ok(promo.includes('data-subtab="catalog"'))
 
     const viseCard = renderViseQuickCard(sampleCatalog, false)
     assert.ok(viseCard.includes('data-mod-id="vise"'))
+    assert.ok(viseCard.includes('data-action="catalog-inspect"'))
     assert.ok(viseCard.includes('SHA-256'))
 
-    const html = renderModCatalog(sampleCatalog, 'all', '', false)
-    assert.ok(html.includes('data-catalog-card="kerosene"'))
-    assert.ok(html.includes('data-action="catalog-rollback"'))
-    assert.ok(html.includes('cat-alert-danger'), 'active conflict banner must show for PandaMart')
-    assert.ok(html.includes('data-releases="1"'), 'manual_release mod must open GitHub releases')
+    // Inspect Kerosene -> rollback button must appear in Details panel
+    const htmlKerosene = renderModCatalog(sampleCatalog, 'all', '', false, null, 'kerosene')
+    assert.ok(htmlKerosene.includes('data-catalog-group="loaders"'))
+    assert.ok(htmlKerosene.includes('data-catalog-card="kerosene"'))
+    assert.ok(htmlKerosene.includes('data-detail-mod="kerosene"'))
+    assert.ok(htmlKerosene.includes('data-action="catalog-rollback"'))
+
+    // Inspect PandaMart -> active conflict banner must appear in Details panel
+    const htmlPanda = renderModCatalog(sampleCatalog, 'all', '', false, null, 'pandamart')
+    assert.ok(htmlPanda.includes('data-detail-mod="pandamart"'))
+    assert.ok(htmlPanda.includes('cat-alert-danger'), 'active conflict banner must show for PandaMart')
+
+    // Inspect manual_release mod -> open official releases link
+    const htmlManual = renderModCatalog(sampleCatalog, 'all', '', false, null, 'worldsmith')
+    assert.ok(htmlManual.includes('data-releases="1"'), 'manual_release mod must open releases')
   }
   await setLanguage('en', null)
 })

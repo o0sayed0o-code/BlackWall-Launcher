@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use crate::config::Config;
 
 pub mod catalog;
+mod catalog_data;
 pub mod updates;
 
 #[derive(Debug, Serialize)]
