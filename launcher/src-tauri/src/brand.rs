@@ -13,15 +13,15 @@ pub const BUILD_MARKER_DIR: &str = ".blackwall-build";
 pub const BUILD_ID_PREFIX: &[u8] = b"BLACKWALL-BUILD-ID:";
 pub const CPU_V3_MARKER: &[u8] = b"BLACKWALL-CPU:x86-64-v3;";
 
-pub const REPO: &str = "black-wall/black-wall";
+pub const REPO: &str = "o0sayed0o-code/BlackWall-Launcher";
 pub const RELEASE_HOST: &str = "github.com";
-pub const REPO_URL: &str = "https://github.com/black-wall/black-wall";
-pub const RELEASES_URL: &str = "https://github.com/black-wall/black-wall/releases";
-pub const GITHUB_API_RELEASES: &str = "https://api.github.com/repos/black-wall/black-wall/releases";
+pub const REPO_URL: &str = "https://github.com/o0sayed0o-code/BlackWall-Launcher";
+pub const RELEASES_URL: &str = "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases";
+pub const GITHUB_API_RELEASES: &str = "https://api.github.com/repos/o0sayed0o-code/BlackWall-Launcher/releases";
 pub const BENCHMARK_PACKAGE_URL: &str =
-    "https://github.com/black-wall/black-wall/releases/download/v1.1.0/virage-v0.7.3.post1-win-x64.zip";
+    "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/virage-v0.7.3.post1-win-x64.zip";
 pub const RUNTIMES_LATEWARP_BASE: &str =
-    "https://github.com/black-wall/black-wall-runtimes/releases/download/latewarp-310.7";
+    "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/latewarp-310.7";
 
 pub const ASSET_WIN64: &str = "blackwall-win64.zip";
 pub const ASSET_LINUX: &str = "blackwall-linux-x86_64.tar.gz";

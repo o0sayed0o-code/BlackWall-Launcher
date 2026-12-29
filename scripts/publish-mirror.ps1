@@ -61,7 +61,7 @@ $api = "https://$MirrorHost/api/v1/repos/$Owner/$Repo"
 $root = Split-Path -Parent $PSScriptRoot
 
 # Validate the source release before making any change on the mirror.
-$ghJson = gh release view $Tag -R black-wall/black-wall --json tagName,name,body
+$ghJson = gh release view $Tag -R o0sayed0o-code/BlackWall-Launcher --json tagName,name,body
 if ($LASTEXITCODE -ne 0 -or -not $ghJson) {
     throw "Could not read the GitHub release $Tag (gh exit $LASTEXITCODE)."
 }

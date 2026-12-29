@@ -10,7 +10,9 @@ use std::path::{Component, Path, PathBuf};
 /// Marker file at the root of the source tree.
 pub const ROOT_MARKER: &str = ".larp-root";
 
-/// The source tree this binary was compiled from.
+/// The source tree this binary was compiled from (debug/test builds only so
+/// public release binaries never embed the build machine's local user path).
+#[cfg(debug_assertions)]
 fn compiled_workspace_root() -> PathBuf {
     // crates/larp-core -> workspace root
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
@@ -33,12 +35,13 @@ pub enum PolicyError {
 /// Returns `Ok` only if `path` is outside every larp source tree.
 ///
 /// `path` does not have to exist yet. Two checks are made:
-/// 1. it is not below the source tree this binary was built from;
+/// 1. (debug/test builds) it is not below the source tree this binary was built from;
 /// 2. none of its ancestors contains the [`ROOT_MARKER`] file (catches
-///    other clones/copies of the repository).
+///    every clone/copy of the repository without embedding host build paths).
 pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
     let resolved = resolve(path)?;
 
+    #[cfg(debug_assertions)]
     if let Ok(root) = std::fs::canonicalize(compiled_workspace_root())
         && root.join(ROOT_MARKER).is_file()
         && resolved.starts_with(&root)

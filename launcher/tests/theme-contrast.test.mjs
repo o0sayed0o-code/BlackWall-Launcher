@@ -25,10 +25,10 @@ function readable(label, foreground, background) {
   assert.ok(contrast >= 4.5, label + ' contrast ' + contrast.toFixed(2))
 }
 
-test('both pickers offer seven named presets that need no saved overrides', () => {
+test('both pickers offer five named presets that need no saved overrides', () => {
   assert.deepEqual(PALETTE_PRESETS.map(({ id, name }) => [id, name]), [
-    ['blackwall', 'Black Wall'], ['ember', 'Ember'], ['obsidian', 'Obsidian'], ['paper', 'Paper'],
-    ['vice', 'Vice'], ['ocean', 'Ocean'], ['leonida', 'Leonida'],
+    ['blackwall', 'Black Wall'], ['obsidian', 'Obsidian'], ['paper', 'Paper'],
+    ['vice', 'Vice'], ['ocean', 'Ocean'],
   ])
   for (const { id, tokens, scheme } of PALETTE_PRESETS) {
     const theme = buildThemeForPreset(id)
@@ -41,7 +41,7 @@ test('both pickers offer seven named presets that need no saved overrides', () =
 })
 
 test('legacy themes retain their saved surfaces and overrides outside the pickers', () => {
-  for (const [preset, bg] of [['zinc', '#18181b'], ['chalk', '#e6e6e4']]) {
+  for (const [preset, bg] of [['ember', '#0c0b0a'], ['leonida', '#120a0d'], ['zinc', '#18181b'], ['chalk', '#e6e6e4']]) {
     const theme = { preset, colors: { accent: '#123456' } }
     assert.equal(detectActivePreset(theme), preset)
     assert.deepEqual(resolveEffectiveTokens(theme), { ...getPreset(preset).tokens, bg, accent: '#123456' })
@@ -59,7 +59,7 @@ test('legacy themes retain their saved surfaces and overrides outside the picker
 test('theme defaults keep descriptions and warnings readable on their actual surfaces', () => {
   const themes = css('theme.css')
   assert.match(css('shell.css').split('.profile-note {')[1].split('}')[0], /color: var\(--fg-muted\);/)
-  const legacy = ['zinc', 'chalk', 'ink'].map(getPreset)
+  const legacy = ['ember', 'leonida', 'zinc', 'chalk', 'ink'].map(getPreset)
   for (const { id, tokens, scheme } of [...PALETTE_PRESETS, ...legacy]) {
     const rules = themes.split(`[data-theme="${id}"] {`)[1].split('}')[0]
     assert.ok(rules.includes(`color-scheme: ${scheme};`), id)

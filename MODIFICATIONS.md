@@ -2,6 +2,17 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.4.2 (2026-12-29)
+
+1. **Official GitHub Repository Binding & Showcase Documentation (`brand.rs`, `brand.ts`, `diagnostics.rs`, `README.md`, `SECURITY.md`, `docs/RELEASE_NOTES_v1.4.2.md`)**
+   - Bound all launcher GitHub links, self-updater feeds, diagnostic issue links, and NSIS installer metadata to `https://github.com/o0sayed0o-code/BlackWall-Launcher`.
+   - Published a full showcase `README.md`, `SECURITY.md`, and `v1.4.2` release notes highlighting the Offline Hybrid AI Assistant, 49-Mod Catalog + VISE v1.2.1, and NVIDIA/VRAM/AMD stability suite.
+
+2. **UI Polish & Binary Privacy Sanitization (`presets.ts`, `graphics-top.ts`, `redesign.css`, `palette.ts`, `scripts/build-release.ps1`)**
+   - Removed Quality preset `<canvas>` watermark artwork (`Max FPS`, `Performance`, `Balanced`, `Quality`) and centered button labels cleanly.
+   - Moved orange+black `Ember` and `Leonida` presets into `LEGACY_PRESETS` (keeping 5 curated default themes: `Black Wall`, `Obsidian`, `Paper`, `Vice`, `Ocean`).
+   - Added `--remap-path-prefix` and `/PDBALTPATH:%_PDB%` to `scripts/build-release.ps1` so zero personal/user build paths leak into distributed `.exe` binaries, while keeping **0 bytes diff** across all shader and cache files.
+
 ## v1.4.1 (2026-12-29)
 
 1. **Bulletproof VISE v1.2.1 Pure-Rust Installer & Per-Mod `ExtractRule` Engine (`launcher/src-tauri/src/mods/{catalog,catalog_data}.rs`, `mods.rs`)**

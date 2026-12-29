@@ -5,7 +5,8 @@
 - **Upstream Project:** VODKA (GPL-3.0-or-later)
 - **Imported Version:** `v0.9.2` (clean local source snapshot)
 - **Git Baseline Tag:** `upstream-v0.9.2` (previous baseline: `upstream-v0.7.6`)
-- **Black Wall Current Release:** `v1.4.1`
+- **Black Wall Current Release:** `v1.4.2`
+- **Official GitHub Repository:** `https://github.com/o0sayed0o-code/BlackWall-Launcher`
 
 ## Architectural Isolation Rules
 

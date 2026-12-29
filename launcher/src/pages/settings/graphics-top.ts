@@ -51,76 +51,9 @@ export function showPreset(id?: string): void {
     <dl class="costs">${facts.map(([key, text]) => `<div><dt>${tx(settingCopy[key].label)}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl>`
 }
 
-// The Black Wall monolith masonry emblem, coarser or finer like the picture each preset gives.
-const wallMark = [
-  // Row 0
-  'M24 44h66v48H24Z', 'M100 44h48v48h-48Z', 'M182 44h48v48h-48Z', 'M240 44h66v48h-66Z',
-  // Row 1
-  'M24 106h40v48H24Z', 'M74 106h74v48H74Z', 'M182 106h74v48h-74Z', 'M266 106h40v48h-40Z',
-  // Row 2
-  'M24 168h74v48H24Z', 'M108 168h40v48h-40Z', 'M182 168h40v48h-40Z', 'M232 168h74v48h-74Z',
-  // Row 3
-  'M24 230h56v48H24Z', 'M90 230h58v48H90Z', 'M182 230h58v48h-58Z', 'M250 230h56v48h-56Z',
-  // Center vertical monolith seam
-  'M160 32h10v262h-10Z',
-].join(' ')
-
-function drawArt(): void {
-  const path = new Path2D(wallMark)
-  for (const canvas of document.querySelectorAll<HTMLCanvasElement>('.look canvas')) {
-    const context = canvas.getContext('2d')
-    const id = canvas.dataset.art!
-    const size = canvas.width
-    const grid = id === 'max-fps' ? 11 : id === 'performance' ? 20 : size
-    const source = document.createElement('canvas')
-    source.width = source.height = grid
-    const draw = source.getContext('2d', { willReadFrequently: grid < size })
-    if (!context || !draw) continue
-    const look = canvas.closest<HTMLElement>('.look')!
-    const color = getComputedStyle(look).color
-    const alpha = look.getAttribute('aria-checked') === 'true' ? 0.24 : 0.15
-    draw.scale(grid / 330, grid / 330)
-    draw.fillStyle = draw.strokeStyle = color
-    draw.fill(path)
-    if (id === 'quality') {
-      draw.save()
-      draw.clip(path)
-      draw.globalCompositeOperation = 'destination-out'
-      draw.lineWidth = 5
-      draw.beginPath()
-      for (let x = -10; x < 34; x++) {
-        draw.moveTo(x * 15 - 40, 340)
-        draw.lineTo(x * 15 + 40, -10)
-      }
-      draw.stroke()
-      draw.restore()
-      draw.lineWidth = 6
-      draw.stroke(path)
-    }
-    context.clearRect(0, 0, size, size)
-    context.globalAlpha = alpha
-    if (grid === size) {
-      context.drawImage(source, 0, 0)
-      continue
-    }
-    const pixels = draw.getImageData(0, 0, grid, grid).data
-    const step = size / grid
-    context.fillStyle = color
-    for (let x = 0; x < grid; x++) {
-      for (let y = 0; y < grid; y++) {
-        const cover = pixels[(y * grid + x) * 4 + 3] / 255
-        if (cover <= 0.12) continue
-        context.globalAlpha = alpha * cover
-        context.fillRect(x * step + 0.5, y * step + 0.5, step - 1.5, step - 1.5)
-      }
-    }
-  }
-}
-
 export function drawGraphicsTop(fit: ConfigFit, show: boolean): void {
   const host = el('graphics-top')
   if (!host) return
   host.hidden = !show
   replaceContent(host, show ? renderGraphicsTop(fit) : '')
-  if (show) drawArt()
 }

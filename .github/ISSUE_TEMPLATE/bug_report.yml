@@ -14,7 +14,7 @@ body:
     attributes:
       label: Black Wall version
       description: Include the release tag or build ID. On Windows, check the bottom of the launcher sidebar.
-      placeholder: v1.3.0
+      placeholder: v1.4.2
     validations:
       required: true
 

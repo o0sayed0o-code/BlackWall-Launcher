@@ -422,23 +422,34 @@ if ($SkipBuild) {
     Invoke-Build $launcherDir $uiEnv { & $pnpm @pnpmArgs install --frozen-lockfile }
     Invoke-Build $launcherDir $uiEnv { & $pnpm @pnpmArgs run build }
 
+    # Strip local build machine paths (user profile, Cargo registry, checkout path, PDB path)
+    # from release executables so zero personal directories leak into distributed binaries.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $sanitizeFlags = @()
+    foreach ($pair in @(
+        @($repo, '/blackwall'),
+        @($repo.Replace('\', '/'), '/blackwall'),
+        @($cargoHome, '/cargo'),
+        @($cargoHome.Replace('\', '/'), '/cargo'),
+        @($env:USERPROFILE, '/user'),
+        @($env:USERPROFILE.Replace('\', '/'), '/user')
+    )) {
+        if ($pair[0]) { $sanitizeFlags += "--remap-path-prefix=$($pair[0])=$($pair[1])" }
+    }
+    $sanitizeFlags += @('-C', 'link-arg=/PDBALTPATH:%_PDB%')
+
     # blackwall.exe: fat LTO and one codegen unit, as the published builds are.
     $selector = @(if ($Toolchain) { "+$Toolchain" })
-    $flags = @('-C', 'target-cpu=x86-64-v3')
+    $flags = @('-C', 'target-cpu=x86-64-v3') + $sanitizeFlags
     if ($PgoProfdata) { $flags += @('-C', "profile-use=$PgoProfdata") }
     $runtimeEnv = @{
         DXC = $dxc
-        RUSTFLAGS = $flags -join ' '
-        CARGO_ENCODED_RUSTFLAGS = $null
+        RUSTFLAGS = $null
+        CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
         CARGO_TARGET_DIR = $TargetDir
         CARGO_PROFILE_RELEASE_LTO = 'fat'
         CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '1'
         BLACKWALL_BUILD_ID = $buildId
-    }
-    # Cargo splits RUSTFLAGS on whitespace, even inside quotes.
-    if ($PgoProfdata -match '\s') {
-        $runtimeEnv.RUSTFLAGS = $null
-        $runtimeEnv.CARGO_ENCODED_RUSTFLAGS = $flags -join [char]31
     }
     # Bind the optional runtime inputs to this build in the checked build log.
     $inputs = [ordered]@{ buildId = $buildId }
@@ -458,10 +469,10 @@ if ($SkipBuild) {
         Write-Host "Runtime build inputs: $($inputs | ConvertTo-Json -Compress)"
     }
 
-    # Embed the web UI built above.
+    # Embed the web UI built above (also strip personal build paths from the launcher binary).
     Invoke-Build (Join-Path $launcherDir 'src-tauri') @{
         RUSTFLAGS = $null
-        CARGO_ENCODED_RUSTFLAGS = $null
+        CARGO_ENCODED_RUSTFLAGS = $sanitizeFlags -join [char]31
         CARGO_TARGET_DIR = $launcherTargetDir
         BLACKWALL_BUILD_ID = $buildId
     } { cargo build --release --locked }

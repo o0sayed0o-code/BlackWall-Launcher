@@ -637,7 +637,10 @@
   min-height: 52px;
   position: relative;
   overflow: hidden;
-  padding-inline: 20px 8px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding-inline: 20px;
   border-radius: 9px;
   transform: skewX(var(--sk));
   background: var(--surface);
@@ -663,15 +666,6 @@
   letter-spacing: -0.01em;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.look canvas {
-  position: absolute;
-  inset-inline-end: 2px;
-  top: -18px;
-  width: 88px;
-  height: 88px;
-  transform: skewX(12deg);
-  pointer-events: none;
 }
 .looks .look.custom {
   display: flex;
@@ -1804,11 +1798,8 @@
   #settings-content .slider-input {
     width: 130px;
   }
-  .look canvas {
-    opacity: 0.6;
-  }
   .looks .look {
-    padding-inline-start: 14px;
+    padding-inline: 14px;
   }
   .looks .look.custom {
     min-width: 112px;
@@ -1843,11 +1834,8 @@
   .inspector {
     order: -1;
   }
-  .look canvas {
-    display: none;
-  }
   .looks .look {
-    padding-inline: 8px 4px;
+    padding-inline: 10px;
   }
   .look span {
     font-size: 14px;

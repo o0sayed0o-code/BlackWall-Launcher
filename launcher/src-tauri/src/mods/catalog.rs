@@ -16,7 +16,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     fs,
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Component, Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -1463,7 +1463,7 @@ pub fn open_catalog_repo(mod_id: String, releases: Option<bool>) -> Reply<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
+    use std::io::{self, Write};
 
     #[test]
     fn catalog_all_49_entries_are_unique_https_and_fully_bilingual() {

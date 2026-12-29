@@ -25,7 +25,7 @@ Unicode True
 !define APP_NAME "Black Wall"
 !define APP_FOLDER "BlackWall"
 !define PUBLISHER "Black Wall"
-!define WEBSITE "https://github.com/black-wall/black-wall"
+!define WEBSITE "https://github.com/o0sayed0o-code/BlackWall-Launcher"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_FOLDER}"
 !define APP_KEY "Software\${APP_FOLDER}"
 

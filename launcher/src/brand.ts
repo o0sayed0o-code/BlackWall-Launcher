@@ -7,8 +7,8 @@ export const BRAND = {
   badge: 'SUITE',
   coreExe: 'blackwall.exe',
   launcherExe: 'blackwall-launcher.exe',
-  repo: 'black-wall/black-wall',
-  repoUrl: 'https://github.com/black-wall/black-wall',
-  releasesUrl: 'https://github.com/black-wall/black-wall/releases',
+  repo: 'o0sayed0o-code/BlackWall-Launcher',
+  repoUrl: 'https://github.com/o0sayed0o-code/BlackWall-Launcher',
+  releasesUrl: 'https://github.com/o0sayed0o-code/BlackWall-Launcher/releases',
   defaultPreset: 'blackwall' as const,
 } as const

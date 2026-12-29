@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.4.2 - Black Wall v1.4.2 (Official GitHub Launch, Watermark-Free Presets, Refined Themes & Path-Sanitized Binaries)
+
+**Upgrading from Black Wall v1.4.1 to v1.4.2.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's stable AMD Radeon path untouched.
+
+### Official GitHub Repository & Release Documentation
+- **Connected `o0sayed0o-code/BlackWall-Launcher`:** Updated centralized repository URLs, built-in self-updater endpoints, bug report templates, and NSIS installer links (`brand.rs`, `brand.ts`, `diagnostics.rs`, `blackwall-setup.nsi`, `.github/`).
+- **Flagship Documentation (`README.md`, `SECURITY.md`, `docs/RELEASE_NOTES_v1.4.2.md`):** Added a comprehensive showcase README highlighting Black Wall's **100% Offline Hybrid AI Assistant**, **49-Mod Catalog + Pure-Rust VISE v1.2.1**, **NVIDIA/VRAM & AMD stability suite**, verified `SHA256SUMS.txt` workflow, and 14-language (including Arabic RTL) UI.
+
+### Cleaner Obsidian UI & Refined Default Theme Palette
+- **Removed Quality Preset Button Watermarks (`presets.ts`, `graphics-top.ts`, `redesign.css`):** Removed the procedural `<canvas data-art>` watermarks from `Max FPS`, `Performance`, `Balanced`, and `Quality` preset buttons and centered their typography symmetrically alongside `Custom`.
+- **Refined Default Theme Swatches (`palette.ts`):** Moved the two orange+black themes (`Ember` and `Leonida`) into `LEGACY_PRESETS` so only 5 cohesive themes (`Black Wall`, `Obsidian`, `Paper`, `Vice`, `Ocean`) appear in the default Theme bar and Palette Studio while preserving backwards compatibility for saved configs.
+
+### Binary Privacy Sanitization (`scripts/build-release.ps1`)
+- **Zero Leaked Local Machine Paths:** Added `--remap-path-prefix` (checkout, Cargo registry, and user profile paths) and `-C link-arg=/PDBALTPATH:%_PDB%` for both `blackwall.exe` and `blackwall-launcher.exe`, eliminating all local `C:\Users\...` paths from release binaries.
+
 ## 1.4.1 - Black Wall v1.4.1 (VISE 1.2.1 Fix, Full 49-Mod AmericasLauncher-Grade Catalog & Click-to-Inspect Details)
 
 **Upgrading from Black Wall v1.4.0 to v1.4.1.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's stable AMD path untouched.

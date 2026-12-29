@@ -51,7 +51,7 @@ const PINNED_SIDECAR_WIN_URL: &str =
     "https://github.com/ggml-org/llama.cpp/releases/download/b13762/llama-b13762-bin-win-cpu-x64.zip";
 const PINNED_SIDECAR_WIN_SHA256: &str =
     "cfce628e9e7cd1b917cbfe371a20664ae53ac45dda018f9acca37d7a74f00dfe";
-const USER_AGENT: &str = "BlackWall-Launcher/1.4.1";
+const USER_AGENT: &str = "BlackWall-Launcher/1.4.2";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1547,7 +1547,7 @@ fn execute_verified_tool_call(
             let mut lines = Vec::new();
             if ar {
                 lines.push(format!(
-                    "فحص المودات والكتالوج الموثّق ({total_mods} موداً في v1.4.1): {} مثبّتة · VISE: {} · ViceHook: {}",
+                    "فحص المودات والكتالوج الموثّق ({total_mods} موداً في v1.4.2): {} مثبّتة · VISE: {} · ViceHook: {}",
                     installed.len(),
                     if catalog.vise_installed {
                         if catalog.vise_enabled { "مثبّت ومفعّل" } else { "مثبّت ومتوقف" }
@@ -1582,7 +1582,7 @@ fn execute_verified_tool_call(
                 ));
             } else {
                 lines.push(format!(
-                    "Curated Mods & Conflict Check ({total_mods} catalog mods in v1.4.1): {} installed · VISE: {} · ViceHook: {}",
+                    "Curated Mods & Conflict Check ({total_mods} catalog mods in v1.4.2): {} installed · VISE: {} · ViceHook: {}",
                     installed.len(),
                     if catalog.vise_installed {
                         if catalog.vise_enabled { "installed & enabled" } else { "installed & disabled" }
