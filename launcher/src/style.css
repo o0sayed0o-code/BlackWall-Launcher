@@ -2813,3 +2813,30 @@ html[dir="rtl"] .link-btn[data-jump-settings="graphics"] > svg {
 .kb-sens-control .input.num {
   width: 108px;
 }
+
+/* v1.4.0 sleek bilingual NEW / جديد badge (theme-aware across Obsidian/Dawn/RTL) */
+.bw-new-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-inline-start: 6px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.45;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+html[dir="rtl"] .bw-new-badge {
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 10.5px;
+}

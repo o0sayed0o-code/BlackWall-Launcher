@@ -105,6 +105,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "dsInput": "auto", "dsTriggers": true, "dsTriggerStrength": "strong",
             "dsLightbar": "dynamic", "controllerLed": "off", "dsHaptics": true, "dstorageCacheGb": null,
             "useMfgUnlocker": true, "mfgUnlocker": "",
+            "rrForceOn": false, "fgAhead": false, "vramRefusalPark": false, "xeMfg": false, "prepareRamGuard": true,
             "gameDisplay": "last", "gameDisplayName": ""
         }
     }"#,

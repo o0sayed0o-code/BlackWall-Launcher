@@ -43,7 +43,7 @@
 //! line ([`line`]).
 
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use crate::hostmem::Pool;
@@ -265,13 +265,83 @@ fn capped_budget(system: u64, asked: u64) -> u64 {
     if asked == 0 { system } else { system.min(asked) }
 }
 
+/// Most recent effective local VRAM budget observed by [`fresh_figures`] (0 until sampled).
+static LAST_BUDGET: AtomicU64 = AtomicU64::new(0);
+/// Most recent non-local (shared system RAM) VRAM usage observed by [`fresh_figures`].
+static MOVED_OUT_BYTES: AtomicU64 = AtomicU64::new(0);
+/// True when a dedicated GPU (`>= 4 GiB` local VRAM) is over budget or evicting into shared RAM.
+static RECOVERING: AtomicBool = AtomicBool::new(false);
+/// Rate-limiter for WDDM eviction warnings so logs stay concise while giving the AI observer clear telemetry.
+static LAST_EVICT_LOG_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Dedicated VRAM floor (4 GiB) so integrated GPUs / APUs (whose normal usage uses shared RAM)
+/// never false-trigger dedicated-card WDDM eviction recovery.
+const DEDICATED_EVICT_FLOOR: u64 = 4 << 30;
+const EVICT_WARN_BYTES: u64 = 64 << 20;
+const EVICT_RECOVER_BYTES: u64 = 256 << 20;
+const EVICT_LOG_INTERVAL_MS: u64 = 30_000;
+
+fn is_truthy_flag(v: &str) -> bool {
+    matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")
+}
+
+/// Opt-in `LARP_REFUSAL_PARK=1`: when an 8–12 GB dedicated card is recovering from a VRAM spill,
+/// hold an extra 256 MiB copy-admission buffer so WDDM stops paging loops.
+pub(crate) fn refusal_park() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_REFUSAL_PARK").ok().as_deref().is_some_and(is_truthy_flag))
+}
+
+fn is_vram_recovering(budget: u64, used: u64, shared_used: u64, dedicated: u64) -> bool {
+    if dedicated < DEDICATED_EVICT_FLOOR || budget == 0 {
+        return false;
+    }
+    used >= budget || shared_used >= EVICT_RECOVER_BYTES
+}
+
+pub(crate) fn last_budget() -> u64 {
+    LAST_BUDGET.load(Relaxed)
+}
+
+pub(crate) fn recovering() -> bool {
+    RECOVERING.load(Relaxed)
+}
+
+#[allow(dead_code)]
+pub(crate) fn moved_out_bytes() -> u64 {
+    MOVED_OUT_BYTES.load(Relaxed)
+}
+
 /// Sample after a large allocation without resetting this frame's placement accounting.
 pub(crate) fn fresh_figures() -> Option<Figures> {
-    crate::host::host().and_then(|h| h.video_memory()).map(|[system, used, ..]| Figures {
-        budget: effective_budget(system),
-        system,
-        used,
-    })
+    let host = crate::host::host()?;
+    let [system, used, _shared_budget, shared_used] = host.video_memory()?;
+    let budget = effective_budget(system);
+    if budget != 0 {
+        LAST_BUDGET.store(budget, Relaxed);
+    }
+    MOVED_OUT_BYTES.store(shared_used, Relaxed);
+    let dedicated = host.adapter_memory();
+    let rec = is_vram_recovering(budget, used, shared_used, dedicated);
+    RECOVERING.store(rec, Relaxed);
+    if dedicated >= DEDICATED_EVICT_FLOOR && shared_used >= EVICT_WARN_BYTES {
+        static START: OnceLock<Instant> = OnceLock::new();
+        let now_ms = START.get_or_init(Instant::now).elapsed().as_millis() as u64;
+        let prev = LAST_EVICT_LOG_MS.load(Relaxed);
+        if (prev == 0 || now_ms.saturating_sub(prev) >= EVICT_LOG_INTERVAL_MS)
+            && LAST_EVICT_LOG_MS
+                .compare_exchange(prev, now_ms.max(1), Relaxed, Relaxed)
+                .is_ok()
+        {
+            tracing::warn!(
+                "card memory: MOVED OUT {} MiB (evicted to system RAM; local {} / {} MiB)",
+                shared_used >> 20,
+                used >> 20,
+                budget >> 20,
+            );
+        }
+    }
+    Some(Figures { budget, system, used })
 }
 
 /// The figures with the id of the look that gave them, paired under
@@ -920,7 +990,11 @@ impl Look {
         } else {
             let rr = crate::dlss::rr_resident();
             let fg = crate::dlssfg::reserved_generated_each().max(crate::xefg::reserved_generated_each());
-            let features = feature_reserve_bytes(rr, crate::dlss::nr::reserve_active(), fg, crate::framewarp::reserve_active());
+            let mut features =
+                feature_reserve_bytes(rr, crate::dlss::nr::reserve_active(), fg, crate::framewarp::reserve_active());
+            if refusal_park() && recovering() && f.budget < (13 << 30) {
+                features = features.saturating_add(256 << 20);
+            }
             copy_placement_cap(f.budget, upscaler_on() || crate::xefg::presents(), features, None)
         }
     }
@@ -1913,5 +1987,21 @@ mod tests {
         assert_eq!(p.bounces, 1);
         assert!(run(&mut p, PRESSED, 10_000).is_empty());
         assert_eq!(p.bounces, 1);
+    }
+
+    #[test]
+    fn vram_recovery_ignores_integrated_gpus_and_detects_dedicated_eviction() {
+        // Integrated / APU (< 4 GiB dedicated) must never false-trigger recovery.
+        assert!(!is_vram_recovering(6 * GIB, 7 * GIB, 1 * GIB, 512 << 20));
+        // Unknown zero budget never triggers recovery.
+        assert!(!is_vram_recovering(0, 7 * GIB, 512 << 20, 8 * GIB));
+        // Dedicated 8 GB card under budget and low shared usage is healthy.
+        assert!(!is_vram_recovering(EIGHT_GB_BUDGET, 6 * GIB, 32 << 20, 8 * GIB));
+        // Dedicated 8 GB card exceeding budget triggers recovery.
+        assert!(is_vram_recovering(EIGHT_GB_BUDGET, EIGHT_GB_BUDGET, 0, 8 * GIB));
+        // Dedicated 8 GB card with >= 256 MiB spilled into shared RAM triggers recovery.
+        assert!(is_vram_recovering(EIGHT_GB_BUDGET, 6 * GIB, 300 << 20, 8 * GIB));
+        assert!(is_truthy_flag("1") && is_truthy_flag("true") && is_truthy_flag(" ON "));
+        assert!(!is_truthy_flag("0") && !is_truthy_flag("off") && !is_truthy_flag(""));
     }
 }

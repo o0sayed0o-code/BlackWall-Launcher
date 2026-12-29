@@ -1,6 +1,7 @@
 import { state } from '../state'
 import type { AssistantGoal } from '../types'
 import { esc } from '../ui'
+import { renderNewBadge } from '../v14-stability-rows'
 import { aiEsc, aiStr, formatSecs, isAr, riskText } from './copy'
 import { renderDiffChecklist, renderSessionMetricsStrip, renderVramBar } from './recommend'
 import { aiStore, ensureAssistantConfig, type AssistantTab } from './store'
@@ -108,7 +109,7 @@ function renderOptimizeTab(): string {
           ✦ ${busy && aiStore.busyAction === 'analyze' ? aiEsc('analyzing') : aiEsc('analyzeBtn')}
         </button>
         <button type="button" class="btn sm" data-ai-action="open-compare"${busy ? ' disabled' : ''}>
-          ⇄ ${aiEsc('compareProfilesBtn')}
+          ⇄ ${aiEsc('compareProfilesBtn')}${renderNewBadge()}
         </button>
         ${ov?.canUndo ? `
           <button type="button" class="btn sm" data-ai-action="undo-last"${busy ? ' disabled' : ''}>
@@ -187,12 +188,13 @@ function renderMonitorTab(): string {
 }
 
 function renderChatTab(): string {
-  const prompts = [
-    aiStr('quickPrompt1'),
-    aiStr('quickPrompt2'),
-    aiStr('quickPrompt3'),
-    aiStr('quickPrompt4'),
-    aiStr('quickPrompt5'),
+  const prompts: [string, boolean][] = [
+    [aiStr('quickPrompt1'), false],
+    [aiStr('quickPrompt2'), false],
+    [aiStr('quickPrompt3'), false],
+    [aiStr('quickPrompt4'), false],
+    [aiStr('quickPrompt5'), false],
+    [aiStr('quickPrompt6'), true],
   ]
 
   const feedHtml = aiStore.messages.length === 0
@@ -214,7 +216,7 @@ function renderChatTab(): string {
   return `
     <div class="bw-ai-chat-wrap">
       <div class="bw-ai-chips">
-        ${prompts.map(p => `<button type="button" class="bw-ai-chip" data-ai-action="quick-chat" data-ai-prompt="${esc(p)}">${esc(p)}</button>`).join('')}
+        ${prompts.map(([p, isNew]) => `<button type="button" class="bw-ai-chip" data-ai-action="quick-chat" data-ai-prompt="${esc(p)}">${esc(p)}${isNew ? renderNewBadge() : ''}</button>`).join('')}
       </div>
       <div class="bw-ai-chat-feed" id="bw-ai-chat-feed">${feedHtml}</div>
       <form class="bw-ai-chat-form" id="bw-ai-chat-form">

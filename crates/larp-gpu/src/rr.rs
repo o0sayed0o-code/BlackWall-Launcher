@@ -156,8 +156,113 @@ pub(crate) fn given_up() -> bool {
     GIVEN_UP.load(Relaxed)
 }
 
+/// Below this dedicated-memory budget Ray Reconstruction's feature, its
+/// guides and its history do not fit beside frame generation or a card that
+/// is recovering from a spill (8-10 GB cards: a 10 GB card's budget is ~9.3 GiB).
+/// Ported from recompdev/tequila v0.8.2 (GPL-3.0-or-later).
+const RR_MIN_BUDGET: u64 = 19 << 29; // 9.5 GiB
+/// Once deferred, Ray Reconstruction stays off this long after the condition
+/// last held so transient recoveries do not churn the NGX feature.
+const RR_DEFER_HOLD_MS: u64 = 15_000;
+
+static VRAM_DEFERRED: AtomicBool = AtomicBool::new(false);
+static VRAM_DEFERRALS: AtomicU64 = AtomicU64::new(0);
+static VRAM_FRAME: AtomicU64 = AtomicU64::new(u64::MAX);
+static VRAM_HELD_MS: AtomicU64 = AtomicU64::new(0);
+static FORCE_ASKED: AtomicBool = AtomicBool::new(false);
+
+fn is_truthy_env(v: &str) -> bool {
+    matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes")
+}
+
+fn forced_from(rr_force: Option<&str>, force_rt: Option<&str>) -> bool {
+    rr_force.is_some_and(is_truthy_env) || force_rt.is_some_and(is_truthy_env)
+}
+
+/// "Force On" override for Ray Reconstruction on 8–10 GB NVIDIA cards.
+pub fn ask_force(on: bool) {
+    FORCE_ASKED.store(on, Relaxed);
+}
+
+pub fn force_asked() -> bool {
+    FORCE_ASKED.load(Relaxed)
+}
+
+pub(crate) fn forced() -> bool {
+    force_asked() || forced_by_environment()
+}
+
+fn forced_by_environment() -> bool {
+    static FORCE: OnceLock<bool> = OnceLock::new();
+    *FORCE.get_or_init(|| {
+        let rr = std::env::var("LARP_RR_FORCE").ok();
+        let rt = std::env::var("LARP_FORCE_RT").ok();
+        forced_from(rr.as_deref(), rt.as_deref())
+    })
+}
+
+#[allow(dead_code)]
+pub(crate) fn is_vram_deferred() -> bool {
+    VRAM_DEFERRED.load(Relaxed)
+}
+
+/// Whether a card with this budget defers Ray Reconstruction now. A zero
+/// budget is unknown and never defers.
+fn vram_defers(force: bool, budget: u64, fg: bool, recovering: bool) -> bool {
+    !force && budget != 0 && budget < RR_MIN_BUDGET && (fg || recovering)
+}
+
+/// One step of the deferral with its 15 s hysteresis hold: `(deferred, last_held_ms)`.
+fn defer_step(deferred: bool, cond: bool, now_ms: u64, last_held_ms: u64) -> (bool, u64) {
+    if cond {
+        (true, now_ms)
+    } else if deferred && now_ms.saturating_sub(last_held_ms) < RR_DEFER_HOLD_MS {
+        (true, last_held_ms)
+    } else {
+        (false, last_held_ms)
+    }
+}
+
+fn vram_deferred() -> bool {
+    if forced() {
+        if VRAM_DEFERRED.swap(false, Relaxed) {
+            tracing::info!("rr: forced on; Ray Reconstruction resumes");
+        }
+        return false;
+    }
+    let frame = crate::frame::current();
+    let last = VRAM_FRAME.load(Relaxed);
+    if last == frame || VRAM_FRAME.compare_exchange(last, frame, AcqRel, Relaxed).is_err() {
+        return VRAM_DEFERRED.load(Relaxed);
+    }
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    let now_ms = START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64;
+    let budget = crate::cardmem::last_budget();
+    let fg = crate::dlssfg::generated_each() > 0 || crate::xefg::presents();
+    let recovering = crate::cardmem::recovering();
+    let was = VRAM_DEFERRED.load(Relaxed);
+    let cond = vram_defers(false, budget, fg, recovering);
+    let (now, held) = defer_step(was, cond, now_ms, VRAM_HELD_MS.load(Relaxed));
+    VRAM_HELD_MS.store(held, Relaxed);
+    if now != was {
+        VRAM_DEFERRED.store(now, Relaxed);
+        if now {
+            VRAM_DEFERRALS.fetch_add(1, Relaxed);
+            tracing::info!(
+                "rr: VRAM budget {} MiB < 9.5 GiB with {}; deferring Ray Reconstruction to DLSS SR + spatial denoiser \
+                 (LARP_RR_FORCE=1 overrides)",
+                budget >> 20,
+                if fg { "frame generation active" } else { "card recovering from VRAM spill" }
+            );
+        } else {
+            tracing::info!("rr: VRAM pressure eased for {} s; Ray Reconstruction resumes", RR_DEFER_HOLD_MS / 1000);
+        }
+    }
+    now
+}
+
 pub(crate) fn ready() -> bool {
-    asked() && crate::dlss::rr_available() && !GIVEN_UP.load(Relaxed)
+    asked() && crate::dlss::rr_available() && !GIVEN_UP.load(Relaxed) && !vram_deferred()
 }
 
 pub fn status() -> String {
@@ -169,6 +274,13 @@ pub fn status() -> String {
     }
     if !asked() {
         return "Off (DLSS Super Resolution active).".to_owned();
+    }
+    if VRAM_DEFERRED.load(Relaxed) {
+        return format!(
+            "Deferred: VRAM budget under 9.5 GiB with frame generation or recovery; DLSS SR + spatial denoiser \
+             ({} deferrals, Force On overrides).",
+            VRAM_DEFERRALS.load(Relaxed)
+        );
     }
     let hint = crate::dlss::preset_name(preset());
     let used = USED.load(Relaxed);
@@ -1148,5 +1260,28 @@ mod tests {
         for (actual, expected) in transformed.iter().zip([0.0f32, 0.0, 0.0, 1.0]) {
             assert!((actual - expected).abs() < 1e-5, "got {transformed:?}");
         }
+    }
+
+    #[test]
+    fn rr_vram_deferral_protects_small_nvidia_cards_and_honors_force_and_hold() {
+        let eight_gb = 7500u64 << 20;
+        let twelve_gb = 11_000u64 << 20;
+        assert!(!vram_defers(false, 0, true, true));
+        assert!(!vram_defers(false, twelve_gb, true, true));
+        assert!(!vram_defers(false, eight_gb, false, false));
+        assert!(vram_defers(false, eight_gb, true, false));
+        assert!(vram_defers(false, eight_gb, false, true));
+        assert!(!vram_defers(true, eight_gb, true, true));
+        assert!(forced_from(Some("1"), None));
+        assert!(forced_from(None, Some("true")));
+        assert!(!forced_from(Some("0"), Some("off")));
+
+        // 15 s hold prevents churn once pressure briefly eases.
+        let (deferred, held_at) = defer_step(false, true, 1_000, 0);
+        assert!(deferred && held_at == 1_000);
+        let (still, _) = defer_step(deferred, false, 15_999, held_at);
+        assert!(still);
+        let (resumed, _) = defer_step(deferred, false, 16_000, held_at);
+        assert!(!resumed);
     }
 }

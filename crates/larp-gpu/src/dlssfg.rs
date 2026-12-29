@@ -2127,6 +2127,7 @@ pub(crate) fn present(
         }
         drop_finished(&mut fsr);
     }
+    let mut dlss_side_idle = false;
     if next != Some(Generator::Dlss) {
         let mut dlss = time_hitch(HITCH_FG_LOCK, || held(&SL_SIDE));
         if let Some(side) = dlss.as_mut()
@@ -2137,8 +2138,18 @@ pub(crate) fn present(
             side.release_images();
             drop(dlss);
             drop(lists);
+            dlss_side_idle = true;
+        } else {
+            dlss_side_idle = dlss.as_ref().is_none_or(|s| {
+                s.lists.is_empty()
+                    && s.retiring.is_empty()
+                    && s.pictures.is_none()
+                    && s.stretched.is_none()
+                    && s.warp_field.is_none()
+            });
         }
     }
+    crate::slfg::release_if_idle(next == Some(Generator::Dlss), dlss_side_idle);
     if next.is_none() {
         clean_idle_inputs();
         return false;
@@ -2496,7 +2507,11 @@ fn retain_when_off(next: Option<Generator>) -> bool {
 
 /// Leave DLSS-G and ask Streamline to release its resources.
 fn streamline_off(next: Option<Generator>) {
-    crate::streamline::dlssg(None, 1, retain_when_off(next));
+    let retain = retain_when_off(next);
+    crate::streamline::dlssg(None, 1, retain);
+    if !retain {
+        crate::slfg::leaving();
+    }
     forget_streamline();
     SL_EACH.store(0, Relaxed);
     GENERATED_EACH.store(0, Relaxed);
@@ -2623,7 +2638,29 @@ fn streamline_frame(
         static MENU_ASIDE: AtomicU64 = AtomicU64::new(0);
         return off(&mut earlier, &MENU_ASIDE, "menu");
     }
-    let Some(inputs) = inputs else { return off(&mut earlier, &NO_INPUTS, "no_inputs") };
+    let Some(inputs) = inputs else {
+        let out = off(&mut earlier, &NO_INPUTS, "no_inputs");
+        if crate::slfg::ahead_due()
+            && let Some(_ngx) = crate::dlss::try_lock()
+        {
+            crate::slfg::mark_ahead_done();
+            if side.is_none() {
+                *side = Presenting::new(Generator::Dlss, host, swap_chain, (window, format));
+            }
+            if let Some(p) = side.as_mut() {
+                let started = Instant::now();
+                let mut result = None;
+                let ran = p.run(host, |list| result = crate::slfg::allocate_resources(list));
+                tracing::info!(
+                    ?result,
+                    ran,
+                    ms = started.elapsed().as_secs_f64() * 1e3,
+                    "DLSS frame generation: Streamline pre-allocated DLSS-G resources ahead of gameplay (LARP_FG_AHEAD)"
+                );
+            }
+        }
+        return out;
+    };
     let Some(view) = inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) else {
         return off(&mut earlier, &NO_CAMERA, "no_camera");
     };

@@ -123,6 +123,7 @@ const DICT: Record<string, BiEntry> = {
   quickPrompt3: ['Explain upscaler_mode', 'اشرح لي upscaler_mode'],
   quickPrompt4: ['Analyze last session', 'حلّل آخر جلسة لعب'],
   quickPrompt5: ['Compare my profile vs AI Tuned', 'قارن بروفايلي مع AI Tuned'],
+  quickPrompt6: ['Check mod conflicts & catalog', 'فحص تعارضات المودات والكتالوج'],
 
   // Profile Comparison & Smart Hybrid Merge
   compareProfilesBtn: ['Compare with My Profile', 'مقارنة مع بروفايلي'],

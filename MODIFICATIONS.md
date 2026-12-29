@@ -2,6 +2,19 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.4.0 (2026-12-29)
+
+1. **Safe NVIDIA, VRAM Stability, Opt-In XeMFG & Prepare Shaders RAM Guard (Adapted from `recompdev/tequila v0.8.2`, GPL-3.0-or-later)**
+   - Ported Ray Reconstruction 9.5 GiB VRAM deferral + `Force On` (`crates/larp-gpu/src/rr.rs`), Streamline DLSS-G explicit `slFreeResources` cleanup + opt-in `LARP_FG_AHEAD=1` pre-allocation (`crates/larp-gpu/src/{slfg,dlssfg}.rs`), dedicated-card WDDM `MOVED OUT` eviction tracking + opt-in `LARP_REFUSAL_PARK=1` / `LARP_CARD_HEAPS_FIT=1` (`crates/larp-gpu/src/{cardmem,heaps}.rs`), and XeSS FG positive SDK warning tolerance (`crates/larp-gpu/src/xefg.rs`).
+   - Added `LARP_PREPARE_RAM_GUARD=1` worker-thread RAM capping in `apps/larp/src/translate/prepare.rs` and surfaced all 5 v1.4.0 switches in Settings → Advanced with bilingual `NEW` / `جديد` badges (`launcher/src/v14-stability-rows.ts`).
+   - Excluded Tequila's experimental AMD changes completely and preserved **0 bytes diff** across `crates/larp-shader/**`, `crates/larp-gpu/src/shader_cache.rs`, `crates/larp-gpu/src/pipeline/**`, `shaders/replace/**`, and `apps/larp/build.rs`.
+
+2. **Built-In Curated 19-Mod Catalog & Opt-In VISE v1.2.1 Switch (`launcher/src-tauri/src/mods/catalog.rs`, `launcher/src/{mods-catalog.ts,pages/mods.ts,mods.css}`)**
+   - Added 19 live-verified GitHub mods across 6 categories plus one-click SHA-256-verified VISE v1.2.1 opt-in installation, zip-slip & executable rejection, dependency/conflict checks, and transactional rollback manifests.
+
+3. **Offline AI Assistant v1.4.0 Intelligence Sync (`launcher/src-tauri/src/assistant/{contracts,kb,validator,observer,engine,llm,mod}.rs`, `launcher/src/assistant/{copy,panel}.ts`)**
+   - Indexed all 5 new v1.4.0 launch options (`281` KB entries), added `vram_eviction_thrash` WDDM log detection, and added grounded `explain_mod` and `check_mod_conflicts` chat tools synced with the 19-mod catalog.
+
 ## v1.3.2 (2026-12-29)
 
 1. **Engine Escalation Fix (`launcher/src-tauri/src/assistant/{validator,engine}.rs`)**

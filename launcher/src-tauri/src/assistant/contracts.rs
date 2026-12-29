@@ -91,6 +91,11 @@ pub const TUNABLE_LAUNCH_KEYS: &[&str] = &[
     "preludeUploads",
     "rainFix",
     "useMfgUnlocker",
+    "rrForceOn",
+    "fgAhead",
+    "vramRefusalPark",
+    "xeMfg",
+    "prepareRamGuard",
 ];
 
 /// Safe `settings.ini` (`Page::Picture`) keys the Expert Engine and Validator may tune.

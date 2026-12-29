@@ -51,7 +51,7 @@ const PINNED_SIDECAR_WIN_URL: &str =
     "https://github.com/ggml-org/llama.cpp/releases/download/b13762/llama-b13762-bin-win-cpu-x64.zip";
 const PINNED_SIDECAR_WIN_SHA256: &str =
     "cfce628e9e7cd1b917cbfe371a20664ae53ac45dda018f9acca37d7a74f00dfe";
-const USER_AGENT: &str = "BlackWall-Launcher/1.3.2";
+const USER_AGENT: &str = "BlackWall-Launcher/1.4.0";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +175,11 @@ enum LlmToolCall {
         #[serde(default)]
         right: String,
     },
+    ExplainMod {
+        #[serde(default)]
+        mod_id: String,
+    },
+    CheckModConflicts,
     Answer {
         #[serde(default)]
         text: String,
@@ -1412,6 +1417,161 @@ fn execute_verified_tool_call(
                 timestamp: now,
             }
         }
+        LlmToolCall::ExplainMod { mod_id } => {
+            let catalog = crate::mods::catalog::list_catalog(base, config);
+            let needle = mod_id.trim().to_ascii_lowercase();
+            let item = catalog.items.iter().find(|i| {
+                i.id.eq_ignore_ascii_case(&needle)
+                    || i.name.to_ascii_lowercase().contains(&needle)
+                    || i.repo.to_ascii_lowercase().contains(&needle)
+            });
+            let text = if let Some(m) = item {
+                if ar {
+                    let status = if m.installed {
+                        format!("مثبّت{}", m.installed_version.as_deref().map_or(String::new(), |v| format!(" ({v})")))
+                    } else {
+                        "غير مثبّت (متاح في تبويب المودات ← استعراض المودات)".into()
+                    };
+                    let req = if m.requires.is_empty() {
+                        "لا يوجد (مستقل)".into()
+                    } else {
+                        m.requires.join(" + ")
+                    };
+                    let conf = if m.conflicts_with.is_empty() {
+                        "لا يوجد تعارض معروف".into()
+                    } else {
+                        m.conflicts_with.join(", ")
+                    };
+                    format!(
+                        "• {} ({}) — الحالة: {}\n{}\n• ملاحظات: {}\n• الاختصارات: {} · المتطلبات: {} · التعارضات: {} · أثر الأداء: {}\n• رابط GitHub الموثّق: {}",
+                        m.name, m.latest_known_tag, status, m.summary_ar, m.notes_ar, m.hotkeys, req, conf, m.perf_impact, m.homepage_url
+                    )
+                } else {
+                    let status = if m.installed {
+                        format!("Installed{}", m.installed_version.as_deref().map_or(String::new(), |v| format!(" ({v})")))
+                    } else {
+                        "Not installed (available in Mods → Browse Catalog)".into()
+                    };
+                    let req = if m.requires.is_empty() {
+                        "None (standalone)".into()
+                    } else {
+                        m.requires.join(" + ")
+                    };
+                    let conf = if m.conflicts_with.is_empty() {
+                        "None known".into()
+                    } else {
+                        m.conflicts_with.join(", ")
+                    };
+                    format!(
+                        "• {} ({}) — Status: {}\n{}\n• Notes: {}\n• Hotkeys: {} · Requires: {} · Conflicts: {} · Perf impact: {}\n• Verified GitHub: {}",
+                        m.name, m.latest_known_tag, status, m.summary_en, m.notes_en, m.hotkeys, req, conf, m.perf_impact, m.homepage_url
+                    )
+                }
+            } else if ar {
+                format!("لم أجد موداً باسم «{mod_id}» في كتالوج Black Wall الموثّق (19 موداً). افتح تبويب المودات ← استعراض المودات لتصفّح الكل.")
+            } else {
+                format!("No curated mod matching '{mod_id}' was found in Black Wall's 19-mod catalog. Open Mods → Browse Catalog to inspect all verified mods.")
+            };
+            ChatMessage {
+                role: "assistant".into(),
+                text,
+                source: source.into(),
+                proposal: None,
+                cited_keys: vec![],
+                verified: true,
+                timestamp: now,
+            }
+        }
+        LlmToolCall::CheckModConflicts => {
+            let catalog = crate::mods::catalog::list_catalog(base, config);
+            let installed: Vec<_> = catalog.items.iter().filter(|i| i.installed).collect();
+            let missing_deps: Vec<_> = installed
+                .iter()
+                .filter(|i| !i.missing_requirements.is_empty())
+                .collect();
+            let conflicts: Vec<_> = installed
+                .iter()
+                .filter(|i| !i.active_conflicts.is_empty())
+                .collect();
+
+            let mut lines = Vec::new();
+            if ar {
+                lines.push(format!(
+                    "فحص المودات والكتالوج الموثّق (19 موداً في v1.4.0): {} مثبّتة · VISE: {} · ViceHook: {}",
+                    installed.len(),
+                    if catalog.vise_installed {
+                        if catalog.vise_enabled { "مثبّت ومفعّل" } else { "مثبّت ومتوقف" }
+                    } else {
+                        "غير مثبّت"
+                    },
+                    if catalog.vicehook_installed { "مثبّت" } else { "غير مثبّت" }
+                ));
+                if !missing_deps.is_empty() {
+                    for m in &missing_deps {
+                        lines.push(format!(
+                            "• نقص متطلب: {} يحتاج تثبيت: {}",
+                            m.name,
+                            m.missing_requirements.join(", ")
+                        ));
+                    }
+                }
+                if !conflicts.is_empty() {
+                    for m in &conflicts {
+                        lines.push(format!(
+                            "• تعارض محتمل: {} قد يتعارض مع: {}",
+                            m.name,
+                            m.active_conflicts.join(", ")
+                        ));
+                    }
+                }
+                if missing_deps.is_empty() && conflicts.is_empty() {
+                    lines.push("• النتيجة: لا توجد تعارضات أو متطلبات ناقصة بين المودات المثبّتة حالياً!".into());
+                }
+                lines.push("• يمكنك استعراض وتثبيت جميع المودات الـ 19 أو VISE 1.2.1 بأمان من تبويب Mods ← استعراض المودات.".into());
+            } else {
+                lines.push(format!(
+                    "Curated Mods & Conflict Check (19 catalog mods in v1.4.0): {} installed · VISE: {} · ViceHook: {}",
+                    installed.len(),
+                    if catalog.vise_installed {
+                        if catalog.vise_enabled { "installed & enabled" } else { "installed & disabled" }
+                    } else {
+                        "not installed"
+                    },
+                    if catalog.vicehook_installed { "installed" } else { "not installed" }
+                ));
+                if !missing_deps.is_empty() {
+                    for m in &missing_deps {
+                        lines.push(format!(
+                            "• Missing requirement: {} requires: {}",
+                            m.name,
+                            m.missing_requirements.join(", ")
+                        ));
+                    }
+                }
+                if !conflicts.is_empty() {
+                    for m in &conflicts {
+                        lines.push(format!(
+                            "• Potential conflict: {} conflicts with: {}",
+                            m.name,
+                            m.active_conflicts.join(", ")
+                        ));
+                    }
+                }
+                if missing_deps.is_empty() && conflicts.is_empty() {
+                    lines.push("• Result: Zero conflicts or missing loader requirements detected across installed mods!".into());
+                }
+                lines.push("• Browse and install any of the 19 verified mods or VISE 1.2.1 safely in Mods → Browse Catalog.".into());
+            }
+            ChatMessage {
+                role: "assistant".into(),
+                text: lines.join("\n"),
+                source: source.into(),
+                proposal: None,
+                cited_keys: vec![],
+                verified: true,
+                timestamp: now,
+            }
+        }
         LlmToolCall::ProposePlan { goal, explanation } => {
             let parsed_goal = match goal.as_str() {
                 "max-smoothness" | "max_smoothness" | "fps" => Goal::MaxSmoothness,
@@ -1680,7 +1840,16 @@ pub fn verify_claims(text: &str, allowed_keys: &[String], session: Option<&Sessi
                 .iter()
                 .any(|f| f.mod_name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(m)))
         });
-        if !known_mod && !matches!(m.to_ascii_lowercase().as_str(), "vicehook.dll" | "sdl3.dll") {
+        let in_catalog = crate::mods::catalog::catalog_specs()
+            .iter()
+            .any(|s| s.detect_files.iter().any(|f| f.eq_ignore_ascii_case(m)));
+        if !known_mod
+            && !in_catalog
+            && !matches!(
+                m.to_ascii_lowercase().as_str(),
+                "vicehook.dll" | "sdl3.dll" | "vise_core.dll" | "xinput1_4.dll" | "libxess_fg.dll" | "libxell.dll"
+            )
+        {
             return false;
         }
     }
@@ -1746,10 +1915,28 @@ fn deterministic_intent_route(
     {
         return LlmToolCall::DiagnoseStutter;
     }
-    if q.contains("mod") || q.contains("مود") || q.contains("kerosene") || q.contains("vicehook") {
-        return LlmToolCall::ExplainFinding {
-            finding_id: "heavy_mod".into(),
-        };
+    if q.contains("تعارض")
+        || q.contains("conflict")
+        || q.contains("كتالوج")
+        || q.contains("catalog")
+        || q.contains("فحص المودات")
+        || q.contains("check mod")
+        || q.contains("mod list")
+    {
+        return LlmToolCall::CheckModConflicts;
+    }
+    // Check if query asks specifically about one of the 19 curated catalog mods
+    for spec in crate::mods::catalog::catalog_specs() {
+        let id_lc = spec.id.to_ascii_lowercase();
+        let name_short = spec.name.split('(').next().unwrap_or(spec.name).trim().to_ascii_lowercase();
+        if q.contains(&id_lc) || (name_short.len() >= 4 && q.contains(&name_short)) {
+            return LlmToolCall::ExplainMod {
+                mod_id: spec.id.to_owned(),
+            };
+        }
+    }
+    if q.contains("mod") || q.contains("مود") {
+        return LlmToolCall::CheckModConflicts;
     }
     if q.contains("vram") || q.contains("ذاكرة") || q.contains("الرام") || q.contains("ممتلئ") {
         return LlmToolCall::ExplainFinding {
@@ -1879,10 +2066,11 @@ fn query_sidecar_tool(
     let schema = serde_json::json!({
         "type": "object",
         "properties": {
-            "tool": { "type": "string", "enum": ["propose_plan", "explain_setting", "explain_finding", "summarize_session", "diagnose_stutter", "compare_profiles", "answer"] },
+            "tool": { "type": "string", "enum": ["propose_plan", "explain_setting", "explain_finding", "summarize_session", "diagnose_stutter", "compare_profiles", "explain_mod", "check_mod_conflicts", "answer"] },
             "goal": { "type": "string", "enum": ["max-smoothness", "balanced", "visual-quality", "handheld"] },
             "key": { "type": "string" },
             "finding_id": { "type": "string" },
+            "mod_id": { "type": "string" },
             "left": { "type": "string" },
             "right": { "type": "string" },
             "explanation": { "type": "string" },
@@ -2362,5 +2550,52 @@ mod tests {
         assert!(reply_en.verified);
         assert!(reply_en.text.contains("Profile Comparison"));
         assert!(reply_en.proposal.is_some());
+    }
+
+    #[test]
+    fn chat_explains_catalog_mods_and_checks_mod_conflicts_deterministically() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hw = sample_hw();
+        let cfg = Config::default();
+        let vals = Values::new();
+        let gov = SidecarGovernor::default();
+        let caps = RuntimeCaps::assumed_for_vendor(hw.vendor_id);
+
+        let vise_reply = handle_chat(
+            tmp.path(),
+            &hw,
+            Some(16 << 30),
+            8000,
+            None,
+            &cfg,
+            &vals,
+            &[],
+            &[],
+            caps,
+            &gov,
+            "ما هو VISE؟",
+            "ar",
+        );
+        assert!(vise_reply.verified);
+        assert!(vise_reply.text.contains("VISE"));
+        assert!(vise_reply.text.contains("https://github.com/letilav0/VISE"));
+
+        let conf_reply = handle_chat(
+            tmp.path(),
+            &hw,
+            Some(16 << 30),
+            8000,
+            None,
+            &cfg,
+            &vals,
+            &[],
+            &[],
+            caps,
+            &gov,
+            "Check mod conflicts & catalog",
+            "en",
+        );
+        assert!(conf_reply.verified);
+        assert!(conf_reply.text.contains("19 catalog mods"));
     }
 }

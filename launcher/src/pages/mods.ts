@@ -8,29 +8,56 @@ import { el, profileEditBlocked, tx } from '../render'
 import { state } from '../state'
 import { type Page, views } from '../views'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { confirmAction } from '../confirm'
 import { flushPendingWrites } from '../flush'
 import { t as profileText } from '../i18n'
 import type { Config } from '../types'
 import type { ModProfiles } from '../mods'
+import {
+  type CatalogCategory, type CatalogProgress, type CatalogSubTab, type CatalogView,
+  renderModCatalog, renderModsSubTabs, renderViseQuickCard,
+} from '../mods-catalog'
+import { isArabicUi } from '../v14-stability-rows'
 
 function modsLocked(): boolean {
   return profileEditBlocked()
 }
 
+let catalogView: CatalogView | undefined
+let activeSubTab: CatalogSubTab = 'installed'
+let catalogCategory: CatalogCategory = 'all'
+let catalogSearch = ''
+let catalogProgress: CatalogProgress | null = null
+let catalogListenerAttached = false
+
+function ensureCatalogProgressListener(): void {
+  if (catalogListenerAttached) return
+  catalogListenerAttached = true
+  void listen<CatalogProgress>('mod-catalog-progress', event => {
+    catalogProgress = event.payload
+    if (state.tab === 'Mods') views.renderPane()
+  }).catch(() => {
+    catalogListenerAttached = false
+  })
+}
+
 async function refreshMods(): Promise<void> {
+  ensureCatalogProgressListener()
   const id = ++state.modsRequest
   const root = state.config.paths.larpExe
   const extra = state.config.paths.modsDir
   try {
-    const [next, profiles] = await Promise.all([
+    const [next, profiles, catalog] = await Promise.all([
       invoke<ModList>('list_mods', { config: state.config }),
       invoke<ModProfiles>('list_mod_profiles').catch(() => null),
+      invoke<CatalogView>('list_mod_catalog', { config: state.config }).catch(() => undefined),
     ])
     next.profiles = profiles
     if (id !== state.modsRequest || root !== state.config.paths.larpExe || extra !== state.config.paths.modsDir) return
     state.mods = next
+    catalogView = catalog
     if (state.tab === 'Mods') views.renderPane()
   } catch (error) {
     if (id === state.modsRequest && state.tab === 'Mods') setNotice(error, true)
@@ -159,7 +186,15 @@ const checks: ModChecks = new Map()
 let progress = ''
 
 function renderModsPage(): string {
-  return renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, modsLocked(), { checks, progress })
+  const installedCount = (state.mods?.mods.length ?? 0) + (state.mods?.vise?.plugins.length ?? 0)
+  const catalogCount = catalogView?.items.length ?? 19
+  const busy = modsLocked()
+  const subTabs = renderModsSubTabs(activeSubTab, catalogCount, installedCount)
+  if (activeSubTab === 'catalog') {
+    return `<div class="mods-shell">${subTabs}${renderModCatalog(catalogView, catalogCategory, catalogSearch, busy, catalogProgress)}</div>`
+  }
+  const viseCard = renderViseQuickCard(catalogView, busy, catalogProgress)
+  return `<div class="mods-shell">${subTabs}${viseCard}${renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, busy, { checks, progress })}</div>`
 }
 
 function repositoryDialog(path: string, source?: ModSource | null): Promise<{ repo: string | null; version: string } | undefined> {
@@ -221,6 +256,19 @@ async function checkUpdates(): Promise<void> {
 }
 
 function wireModKeys(): void {
+  const searchEl = document.querySelector<HTMLInputElement>('#catalog-search')
+  if (searchEl) {
+    searchEl.oninput = () => {
+      const pos = searchEl.selectionStart
+      catalogSearch = searchEl.value
+      views.renderPane()
+      const next = el<HTMLInputElement>('catalog-search')
+      if (next) {
+        next.focus({ preventScroll: true })
+        if (pos !== null) next.setSelectionRange(pos, pos)
+      }
+    }
+  }
   for (const row of document.querySelectorAll<HTMLElement>('.mods-page .mod-row')) {
     row.onkeydown = event => {
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Enter') {
@@ -272,6 +320,73 @@ async function runModAction(name: string, triggerBtn?: HTMLButtonElement): Promi
     case 'mods-delete':
       await manageProfile(name, triggerBtn?.dataset.name)
       break
+    case 'catalog-tab': {
+      const nextTab = triggerBtn?.dataset.subtab as CatalogSubTab | undefined
+      if (nextTab === 'installed' || nextTab === 'catalog') {
+        activeSubTab = nextTab
+        views.renderPane()
+      }
+      break
+    }
+    case 'catalog-cat': {
+      const cat = triggerBtn?.dataset.category as CatalogCategory | undefined
+      if (cat) {
+        catalogCategory = cat
+        views.renderPane()
+      }
+      break
+    }
+    case 'catalog-open': {
+      const modId = triggerBtn?.dataset.modId
+      if (!modId) return
+      const releases = triggerBtn?.dataset.releases === '1'
+      await invoke('open_catalog_repo', { modId, releases })
+      break
+    }
+    case 'catalog-install': {
+      const modId = triggerBtn?.dataset.modId
+      if (!modId || modsLocked()) return
+      const ar = isArabicUi()
+      const spec = catalogView?.items.find(i => i.id === modId)
+      const label = spec?.name ?? modId
+      await changeMods(async () => {
+        catalogProgress = { id: modId, stage: 'starting', percent: 5, detail: ar ? `جارٍ تجهيز ${label}…` : `Preparing ${label}…` }
+        try {
+          const result = await invoke<{ tag: string; installedFiles: string[] }>('install_catalog_mod', {
+            config: state.config,
+            modId,
+          })
+          setNotice(ar
+            ? `تم تثبيت ${label} (${result.tag}) بنجاح (${result.installedFiles.length} ملف).`
+            : `Installed ${label} (${result.tag}) successfully (${result.installedFiles.length} files).`)
+        } finally {
+          catalogProgress = null
+        }
+      }, ar ? `جارٍ تثبيت ${label}…` : `Installing ${label}…`)
+      break
+    }
+    case 'catalog-rollback': {
+      const modId = triggerBtn?.dataset.modId
+      if (!modId || modsLocked()) return
+      const ar = isArabicUi()
+      const spec = catalogView?.items.find(i => i.id === modId)
+      const label = spec?.name ?? modId
+      const ok = await confirmAction(
+        ar ? 'إزالة / تراجع عن المود' : 'Uninstall / Rollback Mod',
+        ar
+          ? `هل تريد إزالة ملفات «${label}» واستعادة أي ملفات سابقة محفوظة؟`
+          : `Remove installed files for “${label}” and restore any overwritten backups?`,
+        ar ? 'تأكيد الإزالة' : 'Confirm Rollback',
+      )
+      if (!ok) return
+      await changeMods(async () => {
+        const count = await invoke<number>('uninstall_catalog_mod', { modId })
+        setNotice(ar
+          ? `تم التراجع عن ${label} بنجاح (${count} ملف).`
+          : `Rolled back ${label} (${count} files restored/removed).`)
+      }, ar ? `جارٍ إزالة ${label}…` : `Rolling back ${label}…`)
+      break
+    }
   }
 }
 

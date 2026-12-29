@@ -507,8 +507,25 @@ fn activate<C, R>(
     }
 }
 
+/// XeSS SDK results (`xefg_swapchain_result_t`, `xell_result_t`): 0 is success,
+/// positive values are warnings where the call succeeded (common on NVIDIA/AMD GPUs),
+/// and negative values are errors. Ported from recompdev/tequila v0.8.2 (GPL-3.0-or-later).
+fn succeeded(code: i32) -> bool {
+    code >= SUCCESS
+}
+
 fn checked(stage: &str, code: i32) -> Result<(), String> {
-    if code == SUCCESS { Ok(()) } else { Err(format!("{stage} ({code})")) }
+    if !succeeded(code) {
+        return Err(format!("{stage} ({code})"));
+    }
+    if code != SUCCESS {
+        tracing::info!(stage, code, "XeSS frame generation: SDK warning; continuing");
+    }
+    Ok(())
+}
+
+fn interpolations(asked: u32, supported: u32) -> u32 {
+    asked.saturating_sub(1).clamp(1, supported.max(1))
 }
 
 fn build(
@@ -571,14 +588,12 @@ fn build(
     let mut props = Properties::default();
     // SAFETY: a live FG context and room for the answer.
     checked("properties", unsafe { (api.properties)(fg, &mut props) })?;
-    let interpolated = (asked() - 1).min(props.max_supported_interpolations);
-    if interpolated == 0 {
-        return Err("no supported interpolation count".into());
-    }
+    let supported = props.max_supported_interpolations.max(1);
+    let interpolated = interpolations(asked(), supported);
     // SAFETY: the count is within the reported range.
     checked("interpolation count", unsafe { (api.set_interpolated)(fg, interpolated) })?;
     let swap_chain = proxy.cast().map_err(|e| format!("proxy cast: {e}"))?;
-    let most = props.max_supported_interpolations.saturating_add(1);
+    let most = supported.saturating_add(1);
     tracing::info!(
         version = VERSION.get().map_or("?", String::as_str),
         asked = asked(),
@@ -670,18 +685,18 @@ pub(crate) fn tag(
     // kept by the next frame's dispatch only after this present).
     let code = unsafe {
         let mut code = (api.tag_resource)(r.fg, raw, id, &tag(RES_DEPTH, &input.depth, input.vectors_size, rest));
-        if code == SUCCESS {
+        if succeeded(code) {
             code = (api.tag_resource)(r.fg, raw, id, &tag(RES_MOTION_VECTOR, &input.vectors, input.vectors_size, rest));
         }
-        if code == SUCCESS {
+        if succeeded(code) {
             code = (api.tag_resource)(r.fg, raw, id, &tag(RES_HUDLESS_COLOR, hudless, size, hudless_state));
         }
-        if code == SUCCESS {
+        if succeeded(code) {
             code = (api.tag_constants)(r.fg, id, &constants);
         }
         code
     };
-    if code != SUCCESS {
+    if !succeeded(code) {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
             tracing::warn!(code, "XeSS frame generation: a frame could not be tagged; presented as it is (said once)");
@@ -705,7 +720,7 @@ fn sleep(api: &Api, r: &mut Running) {
         let started = std::time::Instant::now();
         // SAFETY: a live XeLL context.
         let code = unsafe { (api.xell_sleep)(r.xell, r.id) };
-        if code != SUCCESS {
+        if !succeeded(code) {
             tracing::warn!(code, id = r.id, "XeLL sleep failed");
         }
         let ms = started.elapsed().as_secs_f32() * 1000.0;
@@ -745,7 +760,7 @@ pub(crate) fn before_present() {
 // one. A plain present can leave the proxy enabled for the following frame.
 // Return true only for the first generated present, for the one-time log.
 fn record_present(shown: &AtomicU32, generated: &AtomicU64, enabled: bool, code: i32, status: &PresentStatus) -> bool {
-    let each = if enabled && code == SUCCESS && status.frame_gen_result >= 0 && status.frames_presented > 1 {
+    let each = if enabled && succeeded(code) && status.frame_gen_result >= 0 && status.frames_presented > 1 {
         status.frames_presented
     } else {
         0
@@ -767,7 +782,7 @@ pub(crate) fn after_present() {
     };
     r.id = r.id.wrapping_add(1);
     let first_generated = record_present(&SHOWN_EACH, &GENERATED, r.enabled, status_code, &status);
-    if status_code != SUCCESS {
+    if !succeeded(status_code) {
         crate::dlssfg::OBSERVED.clear();
         sleep(api, r);
         return;
@@ -913,5 +928,18 @@ mod tests {
             assert_eq!(*held_order(), expected);
             held_order().clear();
         }
+    }
+
+    #[test]
+    fn positive_sdk_warnings_are_accepted_for_non_intel_gpus() {
+        assert!(succeeded(0));
+        assert!(succeeded(1));
+        assert!(succeeded(10));
+        assert!(!succeeded(-1));
+        assert!(checked("non_intel_warn", 2).is_ok());
+        assert!(checked("real_error", -5).is_err());
+        assert_eq!(interpolations(2, 0), 1);
+        assert_eq!(interpolations(4, 1), 1);
+        assert_eq!(interpolations(4, 3), 3);
     }
 }

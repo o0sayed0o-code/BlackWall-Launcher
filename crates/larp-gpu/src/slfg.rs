@@ -1,9 +1,12 @@
-//! Streamline DLSS-G recovery & auto menu pause.
-//! Adapted from recompdev/tequila v0.7.1 and larp-more-better v0.8.0 (GPL-3.0-or-later).
+//! Streamline DLSS-G recovery, auto menu pause, explicit VRAM release & opt-in pre-allocation.
+//! Adapted from recompdev/tequila v0.7.1 / v0.8.2 and larp-more-better v0.8.0 (GPL-3.0-or-later).
 
 use std::sync::atomic::{AtomicBool, Ordering::{Acquire, Release}};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+use windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList;
+use windows::core::Interface;
 
 const STALL_WATCHDOG_FRAMES: u32 = 60;
 const REARM_COOLDOWN: Duration = Duration::from_secs(2);
@@ -97,9 +100,128 @@ impl Recovery {
     }
 }
 
+/// The SDK owns the plugin's allocations. Leave short pauses on the
+/// cached retain path and explicitly free only a departed generator once
+/// pre-switch submissions finish. Cancel if DLSS-G is reselected.
+static RELEASE_AFTER: Mutex<Option<u64>> = Mutex::new(None);
+
+pub(crate) fn leaving() {
+    *RELEASE_AFTER.lock().unwrap_or_else(|e| e.into_inner()) = Some(crate::host::submissions().0);
+}
+
+pub(crate) fn release_if_idle(selected: bool, side_idle: bool) {
+    let mut pending = RELEASE_AFTER.lock().unwrap_or_else(|e| e.into_inner());
+    if selected {
+        *pending = None;
+    }
+    let Some(sent) = *pending else { return };
+    if !side_idle || crate::host::submissions().1 < sent {
+        return;
+    }
+    *pending = None;
+    drop(pending);
+    if crate::streamline::active() && !free_resources() {
+        tracing::warn!("Streamline could not release DLSS-G resources");
+    }
+}
+
+/// `sl::ViewportHandle` matching `streamline::dlssg`.
+#[repr(C)]
+struct Viewport {
+    next: *mut std::ffi::c_void,
+    kind: windows::core::GUID,
+    version: usize,
+    value: u32,
+}
+
+const FEATURE_DLSS_G: u32 = 1000;
+
+fn viewport() -> Viewport {
+    Viewport {
+        next: std::ptr::null_mut(),
+        kind: windows::core::GUID::from_u128(0x171b6435_9b3c_4fc8_9994_fbe52569aaa4),
+        version: 1,
+        value: 0,
+    }
+}
+
+fn export(name: &std::ffi::CStr) -> Option<unsafe extern "system" fn() -> isize> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    // SAFETY: NUL-terminated names; Streamline keeps sl.interposer.dll loaded for the run.
+    unsafe {
+        let module = GetModuleHandleW(windows::core::w!("sl.interposer.dll").as_ptr());
+        if module.is_null() { None } else { GetProcAddress(module, name.as_ptr().cast()) }
+    }
+}
+
+fn free_resources() -> bool {
+    type Free = unsafe extern "C" fn(u32, *const Viewport) -> i32;
+    let Some(raw) = export(c"slFreeResources") else { return false };
+    // SAFETY: SDK export passed a live version-1 viewport.
+    unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, Free>(raw)(FEATURE_DLSS_G, &viewport()) == 0 }
+}
+
+/// `slAllocateResources` for DLSS-G on the open list `list`: its result.
+pub(crate) fn allocate_resources(list: &ID3D12GraphicsCommandList) -> Option<i32> {
+    type Allocate = unsafe extern "C" fn(*mut std::ffi::c_void, u32, *const Viewport) -> i32;
+    let raw = export(c"slAllocateResources")?;
+    // SAFETY: SDK export passed an open list of the Streamline device and a live viewport.
+    Some(unsafe {
+        std::mem::transmute::<unsafe extern "system" fn() -> isize, Allocate>(raw)(
+            list.as_raw(),
+            FEATURE_DLSS_G,
+            &viewport(),
+        )
+    })
+}
+
+/// Presents without inputs before opt-in `LARP_FG_AHEAD=1` pre-allocates DLSS-G resources.
+const AHEAD_AFTER: u32 = 60;
+
+#[derive(Default)]
+struct Ahead {
+    presents: u32,
+    asked: bool,
+}
+
+impl Ahead {
+    fn due(&mut self) -> bool {
+        self.presents = self.presents.saturating_add(1);
+        !self.asked && self.presents >= AHEAD_AFTER
+    }
+}
+
+static AHEAD: Mutex<Ahead> = Mutex::new(Ahead { presents: 0, asked: false });
+
+/// Opt-in `LARP_FG_AHEAD=1` (off by default): returns true once enough untagged
+/// presents have passed and pre-allocation has not yet run.
+pub(crate) fn ahead_due() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    let enabled = *ON.get_or_init(|| {
+        std::env::var("LARP_FG_AHEAD").is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
+    });
+    if !enabled {
+        return false;
+    }
+    AHEAD.lock().unwrap_or_else(|e| e.into_inner()).due()
+}
+
+pub(crate) fn mark_ahead_done() {
+    AHEAD.lock().unwrap_or_else(|e| e.into_inner()).asked = true;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resources_are_asked_for_ahead_once() {
+        let mut ahead = Ahead::default();
+        assert!((1..AHEAD_AFTER).all(|_| !ahead.due()));
+        assert!(ahead.due() && ahead.due());
+        ahead.asked = true;
+        assert!(!ahead.due());
+    }
 
     #[test]
     fn watchdog_limits_retries_then_recovers_after_a_cooldown() {

@@ -61,6 +61,11 @@ pub fn current_value(config: &Config, values: &Values, key: &str, target: Settin
             "preludeUploads" => config.launch.prelude_uploads.clone(),
             "rainFix" => config.launch.rain_fix.to_string(),
             "useMfgUnlocker" => config.launch.use_mfg_unlocker.to_string(),
+            "rrForceOn" => config.launch.rr_force_on.to_string(),
+            "fgAhead" => config.launch.fg_ahead.to_string(),
+            "vramRefusalPark" => config.launch.vram_refusal_park.to_string(),
+            "xeMfg" => config.launch.xe_mfg.to_string(),
+            "prepareRamGuard" => config.launch.prepare_ram_guard.to_string(),
             _ => String::new(),
         },
         SettingTarget::SettingsIni => values
@@ -101,6 +106,11 @@ pub fn apply_change_in_memory(
             "preludeUploads" => config.launch.prelude_uploads = change.to.clone(),
             "rainFix" => config.launch.rain_fix = parse_bool(&change.to)?,
             "useMfgUnlocker" => config.launch.use_mfg_unlocker = parse_bool(&change.to)?,
+            "rrForceOn" => config.launch.rr_force_on = parse_bool(&change.to)?,
+            "fgAhead" => config.launch.fg_ahead = parse_bool(&change.to)?,
+            "vramRefusalPark" => config.launch.vram_refusal_park = parse_bool(&change.to)?,
+            "xeMfg" => config.launch.xe_mfg = parse_bool(&change.to)?,
+            "prepareRamGuard" => config.launch.prepare_ram_guard = parse_bool(&change.to)?,
             other => return Err(format!("unknown launch option '{other}'")),
         },
         SettingTarget::SettingsIni => {
@@ -137,7 +147,8 @@ fn is_valid_launch_value(key: &str, value: &str) -> bool {
         "dlssInt8" => crate::config::DLSS_INT8_MODES.contains(&value),
         "subrenderWorkers" => matches!(value, "0" | "5" | "6" | "7" | "8"),
         "lazyPipelines" | "allowTearing" | "vsync" | "asyncCompute" | "rainFix"
-        | "useMfgUnlocker" => matches!(value, "true" | "false"),
+        | "useMfgUnlocker" | "rrForceOn" | "fgAhead" | "vramRefusalPark" | "xeMfg"
+        | "prepareRamGuard" => matches!(value, "true" | "false"),
         "deferLists" => matches!(value, "default" | "off" | "on" | "auto"),
         "preludeUploads" => matches!(value, "default" | "on" | "all"),
         _ => false,
@@ -273,8 +284,8 @@ pub fn validate_changes(
 
         // Guard 3: Experimental opt-in check (turning OFF is always allowed; turning ON is blocked)
         if !allow_experimental
-            && matches!(ch.key.as_str(), "neural_rendering" | "frame_warp")
-            && ch.to == "on"
+            && ((matches!(ch.key.as_str(), "neural_rendering" | "frame_warp") && ch.to == "on")
+                || (matches!(ch.key.as_str(), "rrForceOn" | "xeMfg") && ch.to == "true"))
         {
             errors.push(ValidationRejection {
                 key: ch.key.clone(),
@@ -296,7 +307,9 @@ pub fn validate_changes(
                 | ("frame_warp", "on")
                 | ("neural_rendering", "on")
                 | ("upscaler_sharpener", "nis")
-                | ("useMfgUnlocker", "true") => true,
+                | ("useMfgUnlocker", "true")
+                | ("rrForceOn", "true")
+                | ("fgAhead", "true") => true,
                 ("dlssPreset", v) if v != DEFAULT => true,
                 ("rrPreset", v) if v != "auto" => true,
                 ("dlssInt8", v) if v != "off" => true,

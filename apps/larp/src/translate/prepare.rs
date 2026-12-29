@@ -17,6 +17,72 @@ use super::{VertexStubs, check_pipeline, lock, open_host, worker_threads};
 #[cfg(windows)]
 mod working_set;
 
+/// Cap shader preparation workers on systems with limited physical RAM when
+/// `LARP_PREPARE_RAM_GUARD=1` is active so parallel DXIL/PSO compilation does not
+/// exhaust Windows commit memory. Keeps `crates/larp-shader` & shader cache untouched.
+fn ram_guard_thread_cap(total_ram_gb: u64, requested: usize) -> usize {
+    let cap = if total_ram_gb == 0 {
+        return requested.max(1);
+    } else if total_ram_gb <= 12 {
+        4
+    } else if total_ram_gb <= 16 {
+        6
+    } else if total_ram_gb <= 24 {
+        8
+    } else {
+        return requested.max(1);
+    };
+    requested.min(cap).max(1)
+}
+
+#[cfg(windows)]
+fn total_physical_ram_gb() -> u64 {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GlobalMemoryStatusEx(buf: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        dw_length: size_of::<MemoryStatusEx>() as u32,
+        dw_memory_load: 0,
+        ull_total_phys: 0,
+        ull_avail_phys: 0,
+        ull_total_page_file: 0,
+        ull_avail_page_file: 0,
+        ull_total_virtual: 0,
+        ull_avail_virtual: 0,
+        ull_avail_extended_virtual: 0,
+    };
+    // SAFETY: valid 64-byte MEMORYSTATUSEX struct with dw_length initialized.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        status.ull_total_phys >> 30
+    } else {
+        0
+    }
+}
+
+#[cfg(not(windows))]
+fn total_physical_ram_gb() -> u64 {
+    0
+}
+
+fn prepare_ram_guard_enabled() -> bool {
+    std::env::var("LARP_PREPARE_RAM_GUARD")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"))
+}
+
+    // Check below uses ram_guard_thread_cap inside prepare_shaders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum PrepareMode {
     /// Translate shaders without the additional D3D12 pipeline checks.
@@ -778,7 +844,17 @@ pub fn prepare_shaders(paths: Vec<PathBuf>, mode: PrepareMode, jobs: Option<usiz
     // This pool starts before discovery, so unlike a batch it cannot cap
     // an excessive --jobs value by the number of containers in advance.
     let amd = emit::host_is_amd();
-    let threads = worker_threads(jobs, logical, pipelines, amd, |n| n).min(logical.max(24));
+    let raw_threads = worker_threads(jobs, logical, pipelines, amd, |n| n).min(logical.max(24));
+    let threads = if pipelines && prepare_ram_guard_enabled() {
+        let ram_gb = total_physical_ram_gb();
+        let capped = ram_guard_thread_cap(ram_gb, raw_threads);
+        if capped < raw_threads {
+            println!("ram_guard    total_ram={ram_gb}GB workers={capped} (capped from {raw_threads})");
+        }
+        capped
+    } else {
+        raw_threads
+    };
     let slots = || larp_gpu::pipeline::compile_budget(threads);
     let queue = Queue::default();
     let stats = Mutex::new(Stats::default());
@@ -2212,5 +2288,17 @@ mod tests {
         assert_eq!(submitted.load(Ordering::Acquire), 2);
         assert_eq!(lock(&reports).len(), before_abort);
         Ok(())
+    }
+
+    #[test]
+    fn ram_guard_caps_prepare_workers_on_low_ram_systems() {
+        assert_eq!(ram_guard_thread_cap(0, 12), 12);
+        assert_eq!(ram_guard_thread_cap(8, 16), 4);
+        assert_eq!(ram_guard_thread_cap(12, 8), 4);
+        assert_eq!(ram_guard_thread_cap(16, 12), 6);
+        assert_eq!(ram_guard_thread_cap(16, 4), 4);
+        assert_eq!(ram_guard_thread_cap(24, 16), 8);
+        assert_eq!(ram_guard_thread_cap(32, 16), 16);
+        assert_eq!(ram_guard_thread_cap(8, 0), 1);
     }
 }

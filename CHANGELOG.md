@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.4.0 - Black Wall v1.4.0 (NVIDIA & VRAM Stability, Curated 19-Mod Catalog + VISE 1.2.1, XeMFG & AI Sync)
+
+**Upgrading from Black Wall v1.3.2 to v1.4.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's rock-solid VODKA v0.9.2 AMD path untouched (Tequila's experimental AMD edits are intentionally excluded).
+
+### Safe NVIDIA, VRAM Stability, Opt-In XeMFG & Prepare Shaders RAM Guard
+
+- **NVIDIA Ray Reconstruction 9.5 GiB VRAM Deferral + Force On (`rr.rs`):** Automatically defers DLSS Ray Reconstruction to DLSS SR + spatial denoiser on 8–10 GB NVIDIA cards during Frame Gen or VRAM spill recovery (with 15 s hysteresis hold), plus opt-in `Force On` override (`LARP_RR_FORCE=1`).
+- **Streamline DLSS-G Explicit VRAM Release & Opt-In Pre-Allocation (`slfg.rs`, `dlssfg.rs`):** Explicitly frees NVIDIA Streamline DLSS-G allocations via `slFreeResources` once idle after disabling or switching generators, plus opt-in `LARP_FG_AHEAD=1` pre-allocation during menus to eliminate the 60–100 ms first-gameplay-frame hitch.
+- **WDDM VRAM Eviction Telemetry & 8–12 GB Spill Guard (`cardmem.rs`, `heaps.rs`):** Emits rate-limited `card memory: MOVED OUT <N> MiB` telemetry on dedicated GPUs (`>= 4 GiB` local VRAM, ignoring APUs) and adds opt-in `LARP_REFUSAL_PARK=1` + `LARP_CARD_HEAPS_FIT=1` (compact 32 MiB heaps + 256 MiB recovery reserve).
+- **Intel XeSS Frame Generation (XeMFG) Non-Intel SDK Warning Fix (`xefg.rs`):** Treats positive Intel XeSS SDK status warnings (`>= 0`) as success so opt-in XeSS FG (`LARP_XESS_FG=2`) works reliably on NVIDIA and AMD cards as well as Intel Arc.
+- **Prepare Shaders RAM Guard (`apps/larp/src/translate/prepare.rs`):** Default-on `LARP_PREPARE_RAM_GUARD=1` caps shader preparation workers safely on `<= 24 GB` RAM systems (`4` on `<= 12 GB`, `6` on `<= 16 GB`, `8` on `<= 24 GB`) preventing Windows commit OOM without touching shader output or cache hashes.
+
+### Built-In Curated 19-Mod Catalog & Opt-In VISE v1.2.1 Switch (`mods/catalog.rs` & `mods-catalog.ts`)
+
+- **All 19 Live-Verified GitHub Mods Across 6 Categories:** Browse Loaders (`ViceHook`, `VISE 1.2.1`, `VIper`), Trainers (`Kerosene`, `Menyoo DX12`, `WorldSmith`, `M0`, `SunsetX`, `cpVICE`, `GTA6Master`), Phone Apps (`PandaMart`, `VC Network`, `More App Slots`), Controls (`TrueKeys`), Extensions (`Custom Radio`, `ViceNET`, `ExtendedShops`, `VICEHUSTLING`), and Multiplayer (`VI-MP`) inside **Mods → Browse Catalog** with search, category filters, bilingual Arabic/English details, hotkeys, performance impact, and live conflict/dependency checks.
+- **100% Opt-In Safe Installer, SHA-256 Verification & Rollback:** Zero automatic downloads. Installs only on explicit user click via GitHub web releases (zero `api.github.com` 403 rate limits), strict HTTPS host allowlist, pinned SHA-256 verification for **VISE v1.2.1** (`VISE-Runner-Bundle-1.2.1-windows-x64.zip`), zip-slip & executable blocking (`.exe`/`.bat`/`.cmd`/`.ps1`), transactional rollback backups, and automatic `mod-sources.json` linking.
+- **Sleek Bilingual `NEW` / `جديد` Badges:** Highlights every new v1.4.0 option, tab, and catalog feature cleanly in both English and Arabic RTL themes.
+
+### Offline AI Assistant v1.4.0 Sync (`kb.rs`, `validator.rs`, `observer.rs`, `engine.rs`, `llm.rs`)
+
+- Indexed all 5 new v1.4.0 settings in the Knowledge Base (`281` total cards) with strict vendor gating (`rrForceOn` & `fgAhead` blocked on AMD/Intel).
+- Added live `vram_eviction_thrash` detection from `card memory: MOVED OUT` logs and dedicated 8–12 GB NVIDIA `vramRefusalPark` guidance.
+- Added grounded `explain_mod` and `check_mod_conflicts` chat tools backed directly by the 19-mod catalog (zero LLM hallucination).
+
 ## 1.3.2 - Black Wall v1.3.2 (Profile Comparison, Smart Hybrid Merge & Engine Escalation Fix)
 
 **Upgrading from Black Wall v1.3.1 to v1.3.2.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).

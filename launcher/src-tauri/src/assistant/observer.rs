@@ -84,6 +84,8 @@ pub struct LiveObserver {
     draws_samples: u32,
     vram_oom_hits: u32,
     vram_pressure_hits: u32,
+    vram_eviction_hits: u32,
+    max_vram_moved_out_mb: u32,
     live_peak_vram_mb: Option<u32>,
     live_vram_budget_mb: Option<u32>,
     live_max_vram_pressure: u32,
@@ -123,6 +125,8 @@ impl LiveObserver {
             draws_samples: 0,
             vram_oom_hits: 0,
             vram_pressure_hits: 0,
+            vram_eviction_hits: 0,
+            max_vram_moved_out_mb: 0,
             live_peak_vram_mb: None,
             live_vram_budget_mb: None,
             live_max_vram_pressure: 0,
@@ -211,6 +215,15 @@ impl LiveObserver {
         // 5. Runtime `card memory summary` live VRAM usage & pressure level
         if text.contains("card memory summary") {
             self.observe_card_memory_line(text);
+            return;
+        }
+
+        // 5b. v1.4.0 WDDM VRAM eviction telemetry (`card memory: MOVED OUT <N> MiB`)
+        if let Some(moved_mb) = parse_vram_moved_out_mb(text) {
+            self.vram_eviction_hits = self.vram_eviction_hits.saturating_add(1);
+            if moved_mb > self.max_vram_moved_out_mb {
+                self.max_vram_moved_out_mb = moved_mb;
+            }
             return;
         }
 
@@ -867,6 +880,40 @@ fn evaluate_findings(
         }
     }
 
+    // 1b) v1.4.0 WDDM VRAM Eviction (`card memory: MOVED OUT <N> MiB`)
+    if obs.vram_eviction_hits > 0 && obs.max_vram_moved_out_mb >= 64 {
+        let mb = obs.max_vram_moved_out_mb;
+        out.push(Finding {
+            id: "vram_eviction_thrash".into(),
+            severity: Severity::Warn,
+            confidence: 0.96,
+            title_en: format!("VRAM Spilled to System RAM ({mb} MiB Moved Out)"),
+            title_ar: format!("تسرّب ذاكرة كرت الشاشة للرام ({mb} MiB منقولة)"),
+            detail_en: format!(
+                "Windows WDDM evicted up to {mb} MiB of GPU memory into system RAM ({} event(s)). Enabling v1.4.0's 8–12 GB VRAM Spill Guard & Compact Heaps or stepping texture detail down restores smooth frame times.",
+                obs.vram_eviction_hits
+            ),
+            detail_ar: format!(
+                "اضطر نظام ويندوز لنقل حتى {mb} MiB من ذاكرة كرت الشاشة إلى الرام ({} مرة). تفعيل حماية امتلاء VRAM في v1.4.0 أو تخفيف القوام يعيد السلاسة.",
+                obs.vram_eviction_hits
+            ),
+            evidence: vec![EvidenceItem {
+                timestamp: ts,
+                metric: "vram.moved_out_mb".into(),
+                value: format!("{mb} MiB"),
+                limit: Some("64 MiB".into()),
+            }],
+            related_settings: vec![
+                "vramRefusalPark".into(),
+                "texture_detail".into(),
+                "upscaler_mode".into(),
+                "ray_reconstruction".into(),
+            ],
+            mod_name: None,
+            session_id: Some(session_id.into()),
+        });
+    }
+
     // 2) Critical Windows System RAM Pressure (from `PC memory:` telemetry)
     if obs.ram_pressure_hits > 0 {
         let min_free = metrics.min_free_ram_mb.unwrap_or(0);
@@ -1407,4 +1454,39 @@ mod tests {
         assert!(obs.fallback_windows.is_empty());
         assert!(obs.gpu_hang_code.is_none());
     }
+
+    #[test]
+    fn detects_wddm_vram_eviction_moved_out_logs() {
+        let mut obs = LiveObserver::new(true, "live_and_post".into());
+        obs.observe_line("WARN card memory: MOVED OUT 312 MiB (evicted to system RAM; local 7400 / 7100 MiB)");
+        assert_eq!(obs.vram_eviction_hits, 1);
+        assert_eq!(obs.max_vram_moved_out_mb, 312);
+
+        let hw = legion_go_hw();
+        let cfg = Config::default();
+        let vals = Values::new();
+        let tmp = tempfile::tempdir().unwrap();
+        let rec = obs.finalize(
+            &hw,
+            &cfg,
+            &vals,
+            tmp.path(),
+            false,
+            None,
+            RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            &[],
+            &[],
+        );
+        assert!(
+            rec.findings.iter().any(|f| f.id == "vram_eviction_thrash"),
+            "expected vram_eviction_thrash finding, got {:?}",
+            rec.findings
+        );
+    }
+}
+
+fn parse_vram_moved_out_mb(text: &str) -> Option<u32> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?i)card memory:\s*MOVED OUT\s+(\d+)\s*MiB").unwrap());
+    re.captures(text).and_then(|c| c.get(1)).and_then(|m| m.as_str().parse().ok())
 }

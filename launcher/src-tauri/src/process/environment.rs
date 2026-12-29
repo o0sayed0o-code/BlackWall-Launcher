@@ -82,6 +82,11 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_MFG_UNLOCKER",
     "LARP_DLSS_PRESET",
     "LARP_RR_PRESET",
+    "LARP_RR_FORCE",
+    "LARP_FG_AHEAD",
+    "LARP_REFUSAL_PARK",
+    "LARP_CARD_HEAPS_FIT",
+    "LARP_PREPARE_RAM_GUARD",
     "LARP_DLSS_INT8",
     "LARP_DLSS_INT8_DIR",
     "LARP_DLSS_INT8_FG",
@@ -301,6 +306,9 @@ fn build_for_adapter(
     child.env("LARP_SHADER_REPLACE", dir);
     let launch = &config.launch;
     if kind == Kind::Shaders {
+        if launch.prepare_ram_guard {
+            child.env("LARP_PREPARE_RAM_GUARD", "1");
+        }
         // Match the screen effects selected during play without requiring a writable profile.
         if paths.data_dir.is_absolute() {
             child.env("LARP_DATA_DIR", &paths.data_dir);
@@ -410,10 +418,12 @@ fn build_for_adapter(
         Values::new()
     };
     let choice = FrameGenChoice::resolve(|key| ctx.inherited(key), &saved_settings);
-    if kind == Kind::Play
-        && let Some(rate) = choice.xess
-    {
-        child.env("LARP_XESS_FG", rate.to_string());
+    if kind == Kind::Play {
+        if let Some(rate) = choice.xess {
+            child.env("LARP_XESS_FG", rate.to_string());
+        } else if launch.xe_mfg {
+            child.env("LARP_XESS_FG", "2");
+        }
     }
     let runtime = dlss_fg_runtime(launch, streamline_dir.is_some(), choice, nvidia_arch);
     let mfg = match resolve_mfg_unlocker(root, &paths.game_dir, launch, runtime) {
@@ -583,6 +593,16 @@ fn build_for_adapter(
     }
     // Opt-in Play-only switches: left unset at their default ("off" / "default")
     // so shader preparation manifests and stock runtime behavior stay unchanged.
+    if launch.rr_force_on {
+        child.env("LARP_RR_FORCE", "1");
+    }
+    if launch.fg_ahead {
+        child.env("LARP_FG_AHEAD", "1");
+    }
+    if launch.vram_refusal_park {
+        child.env("LARP_REFUSAL_PARK", "1");
+        child.env("LARP_CARD_HEAPS_FIT", "1");
+    }
     if matches!(launch.controller_led.as_str(), "auto" | "dynamic") {
         child.env("LARP_CONTROLLER_LED", &launch.controller_led);
     }
@@ -666,5 +686,57 @@ mod sdl_switch_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn v14_stability_switches_emit_expected_env_vars() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::create_dir_all(root.join("shader-replace")).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("blackwall.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // Defaults: Prepare RAM Guard is on for Shaders, opt-in Play switches are absent.
+        let shaders_cmd = prepare_command(&config, &root, Kind::Shaders).unwrap();
+        let shaders_env: std::collections::BTreeMap<_, _> = shaders_cmd
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.map(|x| x.to_string_lossy().to_string())))
+            .collect();
+        assert_eq!(shaders_env.get("LARP_PREPARE_RAM_GUARD").and_then(|v| v.as_deref()), Some("1"));
+
+        let default_play = prepare_command(&config, &root, Kind::Play).unwrap();
+        let play_env: std::collections::BTreeMap<_, _> = default_play
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.map(|x| x.to_string_lossy().to_string())))
+            .collect();
+        for key in ["LARP_RR_FORCE", "LARP_FG_AHEAD", "LARP_REFUSAL_PARK", "LARP_CARD_HEAPS_FIT", "LARP_XESS_FG"] {
+            assert!(!play_env.contains_key(key), "default Play should not set {key}");
+        }
+
+        // Opt-in enabled: all Play flags emit cleanly.
+        config.launch.rr_force_on = true;
+        config.launch.fg_ahead = true;
+        config.launch.vram_refusal_park = true;
+        config.launch.xe_mfg = true;
+        let opt_in = prepare_command(&config, &root, Kind::Play).unwrap();
+        let opt_env: std::collections::BTreeMap<_, _> = opt_in
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().to_string(), v.map(|x| x.to_string_lossy().to_string())))
+            .collect();
+        assert_eq!(opt_env.get("LARP_RR_FORCE").and_then(|v| v.as_deref()), Some("1"));
+        assert_eq!(opt_env.get("LARP_FG_AHEAD").and_then(|v| v.as_deref()), Some("1"));
+        assert_eq!(opt_env.get("LARP_REFUSAL_PARK").and_then(|v| v.as_deref()), Some("1"));
+        assert_eq!(opt_env.get("LARP_CARD_HEAPS_FIT").and_then(|v| v.as_deref()), Some("1"));
+        assert_eq!(opt_env.get("LARP_XESS_FG").and_then(|v| v.as_deref()), Some("2"));
     }
 }

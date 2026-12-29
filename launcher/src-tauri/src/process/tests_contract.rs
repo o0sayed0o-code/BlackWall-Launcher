@@ -59,6 +59,18 @@ fn shared() -> Env {
     env
 }
 
+fn shaders_basic() -> Env {
+    let mut env = basic();
+    env.insert("LARP_PREPARE_RAM_GUARD", "1");
+    env
+}
+
+fn shaders_shared() -> Env {
+    let mut env = shared();
+    env.insert("LARP_PREPARE_RAM_GUARD", "1");
+    env
+}
+
 fn play() -> Env {
     let mut env = shared();
     env.extend([
@@ -249,6 +261,8 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
         ("LARP_STREAMLINE_DIR", "@/game $ 雪/bin/streamline"),
         ("LARP_XESS_PATH", "@/game $ 雪/bin/xess"),
     ]);
+    let mut expected_shaders = expected.clone();
+    expected_shaders.insert("LARP_PREPARE_RAM_GUARD", "1");
     assert_command(
         &action(&config, root, Kind::Shaders, false),
         root,
@@ -260,7 +274,7 @@ fn configured_play_and_balanced_have_distinct_environment_contracts() {
             "--prepare-mode",
             "balanced",
         ],
-        expected.clone(),
+        expected_shaders,
     );
     assert!(!root.join(MFG_UI_INI).exists());
 
@@ -322,13 +336,13 @@ fn prepare_and_legacy_translate_argv_and_environment() {
                 "series-s",
                 "--pipelines",
             ][..],
-            basic(),
+            shaders_basic(),
         ),
         (
             "fast",
             false,
             &["prepare-shaders", "@/game $ 雪", "--console", "series-s"],
-            basic(),
+            shaders_basic(),
         ),
         (
             "balanced",
@@ -341,15 +355,15 @@ fn prepare_and_legacy_translate_argv_and_environment() {
                 "--prepare-mode",
                 "balanced",
             ],
-            shared(),
+            shaders_shared(),
         ),
         (
             "full",
             true,
             &["translate", "@/game $ 雪", "--pipelines"],
-            basic(),
+            shaders_basic(),
         ),
-        ("fast", true, &["translate", "@/game $ 雪"], basic()),
+        ("fast", true, &["translate", "@/game $ 雪"], shaders_basic()),
     ] {
         config.launch.prepare_mode = mode.into();
         assert_command(
@@ -374,7 +388,7 @@ fn prepare_and_legacy_translate_argv_and_environment() {
             "--prepare-mode",
             "balanced",
         ],
-        basic(),
+        shaders_basic(),
     );
     assert!(!config.paths.data_dir.exists());
     assert!(!config.paths.game_dir.join("bindings.ini").exists());
@@ -536,6 +550,7 @@ fn explicit_profile_and_play_probe_have_different_guards_and_environments() {
 const MANAGED: &str = "
     LOG GAME_DIR CACHE_DIR SHADER_REPLACE DATA_DIR DLSS_PATH FSR_PATH XESS_PATH
     STREAMLINE_DIR MNK_BINDINGS OVERLAY_THEME XESS_FG MFG_UNLOCKER DLSS_PRESET RR_PRESET
+    RR_FORCE FG_AHEAD REFUSAL_PARK CARD_HEAPS_FIT PREPARE_RAM_GUARD
     DLSS_INT8 DLSS_INT8_DIR DLSS_INT8_FG OWNED RT SUBRENDER_WORKERS LAZY_PIPELINES PERF_OVERLAY
     HIDE_PIPELINE_BANNER GAME_LANGUAGE ULTRAWIDE MODS_DIR NO_LETTERBOX NO_TEARING VSYNC ASYNC_COMPUTE
     WEATHER_FIX RAIN_FIX DS_TRIGGERS DS_HAPTICS DS_TRIGGER_STRENGTH DS_LIGHTBAR CONTROLLER_LED DEFER_LISTS PRELUDE_UPLOADS MIP_BIAS
@@ -576,11 +591,11 @@ fn every_action_removes_stale_managed_values_and_inherits_user_overrides() {
             let mut config = fixture(root);
             for (kind, mode, translate, set) in [
                 (Kind::Play, "full", false, play()),
-                (Kind::Shaders, "full", false, basic()),
-                (Kind::Shaders, "fast", false, basic()),
-                (Kind::Shaders, "balanced", false, shared()),
-                (Kind::Shaders, "full", true, basic()),
-                (Kind::Shaders, "fast", true, basic()),
+                (Kind::Shaders, "full", false, shaders_basic()),
+                (Kind::Shaders, "fast", false, shaders_basic()),
+                (Kind::Shaders, "balanced", false, shaders_shared()),
+                (Kind::Shaders, "full", true, shaders_basic()),
+                (Kind::Shaders, "fast", true, shaders_basic()),
                 (
                     Kind::Profile,
                     "full",

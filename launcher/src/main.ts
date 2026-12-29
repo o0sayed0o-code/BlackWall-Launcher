@@ -112,6 +112,7 @@ import './redesign.css'
 import './brand-dawn.css'
 import { refreshAssistantUi, triggerExplainForKey } from './assistant'
 import { updateAssistantPref } from './assistant/controls-rows'
+import { type V14LaunchBoolKey, updateV14LaunchOption } from './v14-stability-rows'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {
@@ -296,6 +297,11 @@ function wireEvents(): void {
       const pref = target.dataset.assistantPref as 'enabled' | 'liveMonitoring' | 'postSessionPopup' | 'inGameNotices'
       void updateAssistantPref(pref, target.checked, () => {
         refreshAssistantUi()
+        if (state.tab === 'Settings') drawSettingsTabContent()
+      })
+    } else if (target.dataset.v14Launch && target instanceof HTMLInputElement) {
+      const key = target.dataset.v14Launch as V14LaunchBoolKey
+      void updateV14LaunchOption(key, target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
       })
     } else if (target.dataset.launcher === 'rememberWindowState' && target instanceof HTMLInputElement) {

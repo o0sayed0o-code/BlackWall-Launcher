@@ -102,6 +102,21 @@ fn link(
     save(base, &records)
 }
 
+/// Record a catalog-installed file's GitHub origin in `mod-sources.json` so existing
+/// update checks recognize catalog-installed mods automatically.
+pub(crate) fn record_source(base: &Path, logical_path: &Path, repo: &str, version: &str) -> Result<()> {
+    let repo = releases::normalize_repo(repo)?;
+    let mut records = load(base).unwrap_or_default();
+    records.insert(
+        logical_path.to_path_buf(),
+        Source {
+            repo,
+            version: version.trim().to_owned(),
+        },
+    );
+    save(base, &records)
+}
+
 #[tauri::command]
 pub async fn link_mod(
     state: State<'_, Launcher>,

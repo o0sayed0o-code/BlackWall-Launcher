@@ -80,6 +80,11 @@ export interface LaunchOptions {
   dstorageCacheGb: number | null
   useMfgUnlocker: boolean
   mfgUnlocker: string
+  rrForceOn: boolean
+  fgAhead: boolean
+  vramRefusalPark: boolean
+  xeMfg: boolean
+  prepareRamGuard: boolean
   /** 'last', 'primary' or the id of a display. */
   gameDisplay: string
   gameDisplayName: string

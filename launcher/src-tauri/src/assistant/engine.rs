@@ -291,8 +291,10 @@ fn build_changes_for_goal(
         .map(|p| p as f32 / effective_budget_mb);
 
     let vram_oom = has_finding(input.findings, "vram_oom");
+    let vram_evicting = has_finding(input.findings, "vram_eviction_thrash");
     let vram_pressure = has_finding(input.findings, "vram_pressure")
         || vram_oom
+        || vram_evicting
         || peak_ratio.is_some_and(|r| r >= 0.92);
     let vram_lock = peak_ratio.is_some_and(|r| r >= 0.88) || vram_pressure;
     let vram_critical = vram_oom || peak_ratio.is_some_and(|r| r >= 0.98);
@@ -332,6 +334,7 @@ fn build_changes_for_goal(
         if matches!(
             f.id.as_str(),
             "vram_pressure"
+                | "vram_eviction_thrash"
                 | "vram_oom"
                 | "cpu_bound"
                 | "gpu_bound"
@@ -473,6 +476,21 @@ fn build_changes_for_goal(
             "يحافظ على هامش أمان VRAM ويضمن أعلى ثبات للإطارات على هذا الجهاز."
         },
     );
+
+    // --- 1b) v1.4.0 8–12 GB Dedicated NVIDIA VRAM Spill Guard (opt-in on WDDM eviction) ---
+    if vram_evicting
+        && profile.vendor == GpuVendor::Nvidia
+        && profile.effective_vram_budget_gb <= 12.5
+    {
+        push(
+            "vramRefusalPark",
+            SettingTarget::LaunchOption,
+            "true",
+            "vram_eviction_guard",
+            "WDDM spilled VRAM into system RAM — enabling v1.4.0 Spill Guard & Compact 32 MiB Heaps stabilizes 8–12 GB NVIDIA cards.",
+            "حدث تسرب لـ VRAM نحو الرام — تفعيل حماية امتلاء VRAM والهيبات المدمجة 32 MiB في v1.4.0 يعيد استقرار كروت NVIDIA بذاكرة 8–12 GB.",
+        );
+    }
 
     // --- 2) Output Resolution ---
     let cur_res = current_value(input.config, input.values, "resolution", SettingTarget::LaunchOption);

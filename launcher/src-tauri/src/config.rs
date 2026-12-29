@@ -134,6 +134,16 @@ pub struct LaunchOptions {
     pub dstorage_cache_gb: Option<u64>,
     pub use_mfg_unlocker: bool,
     pub mfg_unlocker: PathBuf,
+    /// `v1.4.0` NVIDIA Ray Reconstruction Force On override (`LARP_RR_FORCE=1`).
+    pub rr_force_on: bool,
+    /// `v1.4.0` NVIDIA DLSS Frame Gen pre-allocation (`LARP_FG_AHEAD=1`).
+    pub fg_ahead: bool,
+    /// `v1.4.0` 8–12 GB VRAM Refusal Park & compact 32 MiB card heaps (`LARP_REFUSAL_PARK=1`, `LARP_CARD_HEAPS_FIT=1`).
+    pub vram_refusal_park: bool,
+    /// `v1.4.0` Opt-in Intel XeSS Frame Generation / XeMFG quick toggle (`LARP_XESS_FG=2`).
+    pub xe_mfg: bool,
+    /// `v1.4.0` Prepare Shaders RAM Guard (`LARP_PREPARE_RAM_GUARD=1`, default on).
+    pub prepare_ram_guard: bool,
     /// `last`, `primary` or the id of a display ([`crate::displays`]).
     #[serde(deserialize_with = "text_or_empty")]
     pub game_display: String,
@@ -242,6 +252,11 @@ impl Default for LaunchOptions {
             dstorage_cache_gb: None,
             use_mfg_unlocker: true,
             mfg_unlocker: PathBuf::new(),
+            rr_force_on: false,
+            fg_ahead: false,
+            vram_refusal_park: false,
+            xe_mfg: false,
+            prepare_ram_guard: true,
             game_display: crate::displays::LAST.into(),
             game_display_name: String::new(),
         }

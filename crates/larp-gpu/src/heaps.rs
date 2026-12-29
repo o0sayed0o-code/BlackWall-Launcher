@@ -184,7 +184,24 @@ fn selected_heap_size_with(
     }
 }
 
+/// Opt-in `LARP_CARD_HEAPS_FIT=1`: use compact 32 MiB card buffer heaps so 8–12 GB GPUs
+/// return emptied buffer heaps to WDDM faster without shrinking `MOST` (32 MiB).
+fn card_fit() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_CARD_HEAPS_FIT")
+            .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true"));
+        if on {
+            tracing::info!("card buffer heaps: compact 32 MiB fit enabled (LARP_CARD_HEAPS_FIT=1)");
+        }
+        on
+    })
+}
+
 fn heap_size_of(kind: Kind) -> u64 {
+    if kind == Kind::Card && card_fit() {
+        return SMALL_CARD_HEAP;
+    }
     static CARD: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let card = if kind == Kind::Card {
         *CARD.get_or_init(|| {
