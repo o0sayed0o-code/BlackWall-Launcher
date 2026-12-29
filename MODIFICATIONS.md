@@ -2,6 +2,16 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.3.2 (2026-12-29)
+
+1. **Engine Escalation Fix (`launcher/src-tauri/src/assistant/{validator,engine}.rs`)**
+   - Extracted `effective_setting_value` and `is_effective_noop` in `validator.rs` and applied effective no-op filtering in `engine.rs` before `run_escalation_pass`, preventing omitted layer-default keys from masking empty diffs and skipping performance escalation or `at_safe_floor` reporting.
+
+2. **Deterministic Profile Comparison & Smart Hybrid Merge (`launcher/src-tauri/src/assistant/{compare,session_store,observer,llm,mod}.rs`, `launcher/src/assistant/{compare,panel,index,api,store,copy,recommend,assistant.css}`)**
+   - Added `compare.rs` and Tauri command `assistant_compare_profiles` comparing any two saved/active profiles, aligning per-profile gameplay telemetry (`activeProfile` on `SessionRecord` + audit-log fallback for legacy sessions), and generating a strictly validated Smart Hybrid proposal.
+   - Added **Compare with My Profile** modal in the Assistant UI with individual checkboxes and 3 clear actions (Apply Selected Hybrid to `AI Tuned`, Keep Current Settings, or Switch Back to User Profile / Undo), plus bilingual `compare_profiles` chat tool integration.
+   - Preserved **0 edits** to `crates/larp-shader/**`, `crates/larp-gpu/src/shader_cache.rs`, `crates/larp-gpu/src/pipeline/**`, `shaders/replace/**`, and `apps/larp/build.rs`.
+
 ## v1.3.1 (2026-12-29)
 
 1. **Closed-Loop AI Engine & Accurate Telemetry Observer (`launcher/src-tauri/src/assistant/{contracts,kb,observer,engine,validator,mod}.rs`)**

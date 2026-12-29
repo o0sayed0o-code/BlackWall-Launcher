@@ -1,4 +1,4 @@
-//! Black Wall Offline AI Assistant (`v1.3.1`).
+//! Black Wall Offline AI Assistant (`v1.3.2`).
 //!
 //! Strict separation of powers:
 //! - Deterministic Knowledge Base (`kb`), Device Profiler (`profile`), Expert Engine (`engine`),
@@ -11,6 +11,7 @@
 //!   downloading only occurs on explicit user click inside the Local AI tab.
 
 pub mod apply;
+pub mod compare;
 pub mod contracts;
 pub mod engine;
 pub mod kb;
@@ -167,6 +168,46 @@ pub async fn assistant_propose_plan(
             recent_sessions: &sessions,
             explicit_goal_request: explicit.unwrap_or(false),
         })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_compare_profiles(
+    state: State<'_, Launcher>,
+    config: Config,
+    left_profile: Option<String>,
+    right_profile: Option<String>,
+) -> Reply<compare::ProfileComparison> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        let hw = crate::hardware::detect();
+        let ram = detect_system_ram_bytes();
+        let obs = load_observed_budget_mb(&hw, &config);
+        let values = load_current_values(&config);
+        let caps = detect_runtime_caps(&hw, &config);
+        let sessions = session_store::load_sessions(&state.base);
+        let audit_log = apply::load_audit_log(&state.base);
+        let undo_stack = apply::load_undo_stack(&state.base);
+        let peak_mb = sessions
+            .last()
+            .and_then(|s| s.metrics.vram_peak_mb)
+            .or_else(|| load_observed_peak_mb(&hw, &config));
+        Ok(compare::compare_profiles(&compare::CompareInput {
+            hw: &hw,
+            system_ram_bytes: ram,
+            observed_budget_mb: obs,
+            observed_vram_peak_mb: peak_mb,
+            config: &config,
+            active_values: &values,
+            runtime_caps: caps,
+            sessions: &sessions,
+            audit_log: &audit_log,
+            undo_stack: &undo_stack,
+            left_profile: left_profile.as_deref(),
+            right_profile: right_profile.as_deref(),
+        }))
     })
     .await
     .map_err(|e| e.to_string())?

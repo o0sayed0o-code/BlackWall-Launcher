@@ -28,7 +28,8 @@ use sha2::{Digest, Sha256};
 use crate::{config::Config, hardware::Hardware, settings::Values};
 
 use super::{
-    apply::AuditEntry,
+    apply::{AuditEntry, load_undo_stack},
+    compare::{CompareInput, compare_profiles, list_available_profiles},
     contracts::{Goal, PlanProposal, RuntimeCaps},
     engine::{EngineInput, generate_plan},
     kb::{ISSUE_CATALOG, knowledge_base},
@@ -50,7 +51,7 @@ const PINNED_SIDECAR_WIN_URL: &str =
     "https://github.com/ggml-org/llama.cpp/releases/download/b13762/llama-b13762-bin-win-cpu-x64.zip";
 const PINNED_SIDECAR_WIN_SHA256: &str =
     "cfce628e9e7cd1b917cbfe371a20664ae53ac45dda018f9acca37d7a74f00dfe";
-const USER_AGENT: &str = "BlackWall-Launcher/1.3.1";
+const USER_AGENT: &str = "BlackWall-Launcher/1.3.2";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +169,12 @@ enum LlmToolCall {
     },
     SummarizeSession,
     DiagnoseStutter,
+    CompareProfiles {
+        #[serde(default)]
+        left: String,
+        #[serde(default)]
+        right: String,
+    },
     Answer {
         #[serde(default)]
         text: String,
@@ -993,9 +1000,10 @@ pub fn handle_chat(
     ) && let Ok((port, token)) =
         governor.ensure_started(&sidecar, &model_path, profile.logical_cores)
         && let Ok(tool_call) =
-            query_sidecar_tool(port, &token, &profile, latest_session, user_text, ar)
+            query_sidecar_tool(port, &token, &profile, config, latest_session, user_text, ar)
     {
         return execute_verified_tool_call(
+            base,
             tool_call,
             hw,
             system_ram_bytes,
@@ -1016,6 +1024,7 @@ pub fn handle_chat(
     // Grounded offline deterministic engine (zero hallucinations, instant, works before download!)
     let routed = deterministic_intent_route(user_text, &profile, latest_session);
     execute_verified_tool_call(
+        base,
         routed,
         hw,
         system_ram_bytes,
@@ -1035,6 +1044,7 @@ pub fn handle_chat(
 
 #[allow(clippy::too_many_arguments)]
 fn execute_verified_tool_call(
+    base: &Path,
     call: LlmToolCall,
     hw: &Hardware,
     system_ram_bytes: Option<u64>,
@@ -1304,6 +1314,99 @@ fn execute_verified_tool_call(
                 text: lines.join("\n"),
                 source: source.into(),
                 proposal: plan,
+                cited_keys: cited,
+                verified: true,
+                timestamp: now,
+            }
+        }
+        LlmToolCall::CompareProfiles { left, right } => {
+            let undo_stack = load_undo_stack(base);
+            let cmp = compare_profiles(&CompareInput {
+                hw,
+                system_ram_bytes,
+                observed_budget_mb,
+                observed_vram_peak_mb: peak_mb,
+                config,
+                active_values: values,
+                runtime_caps: caps,
+                sessions,
+                audit_log: recent_audit,
+                undo_stack: &undo_stack,
+                left_profile: (!left.trim().is_empty()).then_some(left.trim()),
+                right_profile: (!right.trim().is_empty()).then_some(right.trim()),
+            });
+            let cited: Vec<String> = cmp.diffs.iter().map(|d| d.key.clone()).collect();
+            let mut lines: Vec<String> = Vec::new();
+            if ar {
+                lines.push(format!(
+                    "مقارنة البروفايلات: «{}» مقابل «{}» ({} فروقات فعلية · {} إعداد مشترك):",
+                    cmp.left_profile,
+                    cmp.right_profile,
+                    cmp.diffs.len(),
+                    cmp.identical_count
+                ));
+                if let (Some(lt), Some(rt)) = (&cmp.left_telemetry, &cmp.right_telemetry) {
+                    let lf = lt.p50_fps.or(lt.avg_fps).map_or("—".into(), |v| format!("{v:.1} FPS"));
+                    let rf = rt.p50_fps.or(rt.avg_fps).map_or("—".into(), |v| format!("{v:.1} FPS"));
+                    let ll = lt.p1_low_fps.map_or("—".into(), |v| format!("{v:.1}"));
+                    let rl = rt.p1_low_fps.map_or("—".into(), |v| format!("{v:.1}"));
+                    lines.push(format!(
+                        "• نتائج اللعب المسجلة: {} ({} · 1% Low {}) مقابل {} ({} · 1% Low {})",
+                        cmp.left_profile, lf, ll, cmp.right_profile, rf, rl
+                    ));
+                }
+                lines.push(format!(
+                    "• تقدير VRAM: {} ({:.1} GB) مقابل {} ({:.1} GB)",
+                    cmp.left_profile,
+                    cmp.left_vram.estimated_gb,
+                    cmp.right_profile,
+                    cmp.right_vram.estimated_gb
+                ));
+                for d in cmp.diffs.iter().take(8) {
+                    lines.push(format!(
+                        "  - {} (`{}`): {} ⇄ {} — {}",
+                        d.label, d.key, d.left_value, d.right_value, d.note_ar
+                    ));
+                }
+                lines.push(format!("• الخلاصة: {}", cmp.verdict_ar));
+            } else {
+                lines.push(format!(
+                    "Profile Comparison: \"{}\" vs \"{}\" ({} diff(s) · {} shared):",
+                    cmp.left_profile,
+                    cmp.right_profile,
+                    cmp.diffs.len(),
+                    cmp.identical_count
+                ));
+                if let (Some(lt), Some(rt)) = (&cmp.left_telemetry, &cmp.right_telemetry) {
+                    let lf = lt.p50_fps.or(lt.avg_fps).map_or("—".into(), |v| format!("{v:.1} FPS"));
+                    let rf = rt.p50_fps.or(rt.avg_fps).map_or("—".into(), |v| format!("{v:.1} FPS"));
+                    let ll = lt.p1_low_fps.map_or("—".into(), |v| format!("{v:.1}"));
+                    let rl = rt.p1_low_fps.map_or("—".into(), |v| format!("{v:.1}"));
+                    lines.push(format!(
+                        "• Recorded gameplay: {} ({} · 1% Low {}) vs {} ({} · 1% Low {})",
+                        cmp.left_profile, lf, ll, cmp.right_profile, rf, rl
+                    ));
+                }
+                lines.push(format!(
+                    "• Estimated VRAM: {} ({:.1} GB) vs {} ({:.1} GB)",
+                    cmp.left_profile,
+                    cmp.left_vram.estimated_gb,
+                    cmp.right_profile,
+                    cmp.right_vram.estimated_gb
+                ));
+                for d in cmp.diffs.iter().take(8) {
+                    lines.push(format!(
+                        "  - {} (`{}`): {} ⇄ {} — {}",
+                        d.label, d.key, d.left_value, d.right_value, d.note_en
+                    ));
+                }
+                lines.push(format!("• Verdict: {}", cmp.verdict_en));
+            }
+            ChatMessage {
+                role: "assistant".into(),
+                text: lines.join("\n"),
+                source: source.into(),
+                proposal: cmp.hybrid_plan,
                 cited_keys: cited,
                 verified: true,
                 timestamp: now,
@@ -1599,6 +1702,23 @@ fn deterministic_intent_route(
         }
     }
 
+    // 1.5 Profile comparison intent (MUST precede generic "أفضل" / "best"!)
+    if q.contains("قارن")
+        || q.contains("مقارن")
+        || q.contains("فروق")
+        || q.contains("الفرق بين")
+        || q.contains("بروفايل")
+        || q.contains("compare")
+        || q.contains("my profile")
+        || q.contains("profile diff")
+        || q.contains(" vs ")
+    {
+        return LlmToolCall::CompareProfiles {
+            left: String::new(),
+            right: String::new(),
+        };
+    }
+
     // 2. Session report / summary (MUST precede generic "حلل" / "analyze"!)
     if q.contains("آخر جلسة")
         || q.contains("اخر جلسة")
@@ -1705,6 +1825,7 @@ fn query_sidecar_tool(
     port: u16,
     token: &str,
     profile: &DeviceProfile,
+    config: &Config,
     session: Option<&SessionRecord>,
     user_text: &str,
     ar: bool,
@@ -1736,10 +1857,12 @@ fn query_sidecar_tool(
         })
         .unwrap_or_default();
 
+    let profiles_list = list_available_profiles(config).join(", ");
     let system = format!(
         "You are Black Wall's offline assistant. Reply ONLY with a JSON tool call matching the schema. \
          NEVER invent setting keys or numbers. Language: {}. \
          Device: {} ({}, {:.1} GB VRAM, {}x{}). \
+         Saved Profiles (active: {}): [{}]. \
          Relevant KB:\n{}\nRecent Findings:\n{}",
         if ar { "Arabic" } else { "English" },
         profile.gpu_name,
@@ -1747,6 +1870,8 @@ fn query_sidecar_tool(
         profile.vram_gb,
         profile.display_width,
         profile.display_height,
+        config.active_profile,
+        profiles_list,
         rag_cards.join("\n"),
         findings_summary.join("\n"),
     );
@@ -1754,10 +1879,12 @@ fn query_sidecar_tool(
     let schema = serde_json::json!({
         "type": "object",
         "properties": {
-            "tool": { "type": "string", "enum": ["propose_plan", "explain_setting", "explain_finding", "summarize_session", "diagnose_stutter", "answer"] },
+            "tool": { "type": "string", "enum": ["propose_plan", "explain_setting", "explain_finding", "summarize_session", "diagnose_stutter", "compare_profiles", "answer"] },
             "goal": { "type": "string", "enum": ["max-smoothness", "balanced", "visual-quality", "handheld"] },
             "key": { "type": "string" },
             "finding_id": { "type": "string" },
+            "left": { "type": "string" },
+            "right": { "type": "string" },
             "explanation": { "type": "string" },
             "text": { "type": "string" },
             "cited_keys": { "type": "array", "items": { "type": "string" } }
@@ -1981,6 +2108,7 @@ mod tests {
             ],
             recommended_plan: None,
             dismissed: false,
+            active_profile: Some("AI Tuned".into()),
         };
 
         // Clicking "حلّل آخر جلسة لعب" MUST summarize real metrics + findings (not generic Balanced plan!)
@@ -2171,5 +2299,68 @@ mod tests {
                 .expect("spawn extracted llama-server --version");
             assert!(status.success(), "extracted llama-server --version must exit 0");
         }
+    }
+
+    #[test]
+    fn chat_routes_arabic_and_english_profile_comparison_to_verified_tool() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hw = sample_hw();
+        let mut cfg = Config::default();
+        cfg.active_profile = "AI Tuned".into();
+        cfg.profiles.insert(
+            "Profile 1".into(),
+            crate::config::SettingsProfile {
+                launch: cfg.launch.portable(),
+                settings: Values::from([
+                    ("upscaler_mode".into(), "balanced".into()),
+                    ("draw_scale".into(), "50%".into()),
+                ]),
+            },
+        );
+        let vals = Values::from([
+            ("upscaler_mode".into(), "performance".into()),
+            ("draw_scale".into(), "60%".into()),
+        ]);
+        let gov = SidecarGovernor::default();
+        let caps = RuntimeCaps::assumed_for_vendor(hw.vendor_id);
+
+        let reply_ar = handle_chat(
+            tmp.path(),
+            &hw,
+            Some(16 << 30),
+            9933,
+            Some(7300),
+            &cfg,
+            &vals,
+            &[],
+            &[],
+            caps,
+            &gov,
+            "قارن بين بروفايلي وتعديل الذكاء",
+            "ar",
+        );
+        assert!(reply_ar.verified);
+        assert!(reply_ar.text.contains("Profile 1"));
+        assert!(reply_ar.text.contains("AI Tuned"));
+        assert!(reply_ar.proposal.is_some());
+
+        let reply_en = handle_chat(
+            tmp.path(),
+            &hw,
+            Some(16 << 30),
+            9933,
+            Some(7300),
+            &cfg,
+            &vals,
+            &[],
+            &[],
+            caps,
+            &gov,
+            "Compare my profile vs AI Tuned",
+            "en",
+        );
+        assert!(reply_en.verified);
+        assert!(reply_en.text.contains("Profile Comparison"));
+        assert!(reply_en.proposal.is_some());
     }
 }

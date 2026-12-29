@@ -12,8 +12,10 @@ import type {
   EffectCard,
   ModelDownloadProgress,
   PlanProposal,
+  ProfileComparison,
   SessionRecord,
   UndoOutcome,
+  Values,
 } from '../types'
 
 export async function fetchAssistantOverview(config: Config): Promise<AssistantOverview> {
@@ -22,6 +24,25 @@ export async function fetchAssistantOverview(config: Config): Promise<AssistantO
 
 export async function proposePlan(config: Config, goal: AssistantGoal, explicit?: boolean): Promise<PlanProposal> {
   return invoke<PlanProposal>('assistant_propose_plan', { config, goal, explicit })
+}
+
+export async function compareProfiles(
+  config: Config,
+  leftProfile?: string,
+  rightProfile?: string,
+): Promise<ProfileComparison> {
+  return invoke<ProfileComparison>('assistant_compare_profiles', {
+    config,
+    leftProfile: leftProfile ?? null,
+    rightProfile: rightProfile ?? null,
+  })
+}
+
+export async function switchActiveProfile(config: Config, name: string): Promise<[Config, Values]> {
+  return invoke<[Config, Values]>('edit_profile', {
+    config,
+    action: { kind: 'select', name },
+  })
 }
 
 export async function applyPlan(config: Config, request: ApplyRequest): Promise<ApplyOutcome> {

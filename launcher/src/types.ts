@@ -327,6 +327,55 @@ export interface SessionRecord {
   findings: AssistantFinding[]
   recommendedPlan?: PlanProposal
   dismissed: boolean
+  activeProfile?: string
+}
+
+export interface ProfileDiffItem {
+  key: string
+  label: string
+  target: AssistantTarget
+  isTunable: boolean
+  leftValue: string
+  rightValue: string
+  advantage: 'left_lighter' | 'right_lighter' | 'neutral'
+  noteEn: string
+  noteAr: string
+}
+
+export interface ProfileVramSummary {
+  estimatedGb: number
+  budgetGb: number
+  verdict: string
+}
+
+export interface ProfileTelemetrySummary {
+  sessionCount: number
+  durationSecs: number
+  avgFps: number | null
+  p50Fps: number | null
+  p1LowFps: number | null
+  p99FrameMs: number | null
+  vramPeakGb: number | null
+  vramBudgetGb: number | null
+  ramPressureHits: number
+  findingsCount: number
+  source: 'recorded' | 'inferred'
+}
+
+export interface ProfileComparison {
+  availableProfiles: string[]
+  activeProfile: string
+  leftProfile: string
+  rightProfile: string
+  identicalCount: number
+  diffs: ProfileDiffItem[]
+  leftVram: ProfileVramSummary
+  rightVram: ProfileVramSummary
+  leftTelemetry?: ProfileTelemetrySummary
+  rightTelemetry?: ProfileTelemetrySummary
+  hybridPlan?: PlanProposal
+  verdictEn: string
+  verdictAr: string
 }
 
 export interface ModelCatalogState {

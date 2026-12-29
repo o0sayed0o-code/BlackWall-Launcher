@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.2 - Black Wall v1.3.2 (Profile Comparison, Smart Hybrid Merge & Engine Escalation Fix)
+
+**Upgrading from Black Wall v1.3.1 to v1.3.2.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).
+
+### Deterministic Profile Comparison & Smart Hybrid Merge (`compare.rs` & UI)
+
+- **Compare with My Profile (`مقارنة مع بروفايلي`):** Adds a one-click comparison modal inside the Assistant **Optimize** tab comparing any two profiles (defaulting to your custom profile such as `Profile 1` vs `AI Tuned`), displaying ONLY real effective setting differences (stripping omitted layer defaults) plus the count of identical shared settings preserved.
+- **Per-Profile Session Telemetry:** Tags new gameplay sessions with `activeProfile` (100% backward-compatible with existing `sessions.json`, with audit-log chronological inference for pre-v1.3.2 sessions) so you can see real `Avg FPS`, `1% Low`, and `VRAM Peak` side by side per profile.
+- **Smart Hybrid Suggestion & 3 Clear Decision Actions:** Deterministically merges the strengths of both profiles (e.g., lighter upscaler & sharper textures where VRAM headroom is safe, combined with lighter draw/crowd/traffic scale under GPU/CPU load) through the Strict Hardware Validator with individual checkboxes, plus 3 immediate actions: **Apply Selected Hybrid** (updates `AI Tuned` without touching your custom profile), **Keep Current Settings**, or **Switch Back to Your Profile / Undo**.
+- **Grounded Chat Tool (`compare_profiles`):** Asking in Arabic or English to compare profiles invokes the exact same deterministic comparator and attaches the validated Smart Hybrid proposal directly in chat.
+
+### Engine Escalation Bug Fix (`engine.rs` & `validator.rs`)
+
+- **Effective No-Op Pre-Filtering Before Escalation:** Fixed a subtle logic bug where omitted `settings.ini` keys matching their built-in layer default (`upscaler_sharpener`, `frame_pacing`, `anisotropic_filtering`, `full_reflections`) caused `target_changes.is_empty()` to evaluate false before `run_escalation_pass`, prematurely returning an empty plan without escalating safe levers (`draw_scale`, `crowd_density`, `traffic_density`) or emitting `at_safe_floor`.
+
 ## 1.3.1 - Black Wall v1.3.1 (Closed-Loop AI Engine v2, Accurate Gameplay Observer & Opt-In `llama-server` Downloader)
 
 **Upgrading from Black Wall v1.3.0 to v1.3.1.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes** and **0 replacement shader changes** (`SHADER_PACK_SHA256` and all `v072_cache_compat` invariants are untouched).

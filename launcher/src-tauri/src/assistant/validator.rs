@@ -147,6 +147,43 @@ fn is_valid_launch_value(key: &str, value: &str) -> bool {
 /// Strict fail-closed validation of a proposed list of changes.
 /// Strips true no-ops (`from == to`), verifies all 9 hard invariants, and returns
 /// either a cryptographically hashed `ValidatedResult` or the complete rejection list.
+/// Resolves the effective value of a setting, mapping an omitted/default `settings.ini`
+/// key to its runtime layer default when defined by `SETTINGS`.
+pub(crate) fn effective_setting_value(
+    config: &Config,
+    values: &Values,
+    key: &str,
+    target: SettingTarget,
+) -> String {
+    let raw = current_value(config, values, key, target);
+    if target == SettingTarget::SettingsIni
+        && raw == DEFAULT
+        && let Some(layer_def) = SETTINGS
+            .iter()
+            .find(|s| s.key == key)
+            .and_then(|s| s.target.layer_default())
+    {
+        return layer_def.to_owned();
+    }
+    raw
+}
+
+/// Returns true when a proposed change would leave the effective runtime value unchanged
+/// (either identical to `current_value` or matching the setting's built-in layer default).
+pub(crate) fn is_effective_noop(config: &Config, values: &Values, ch: &SettingChange) -> bool {
+    let actual_from = current_value(config, values, &ch.key, ch.target);
+    if actual_from == ch.to {
+        return true;
+    }
+    ch.target == SettingTarget::SettingsIni
+        && actual_from == DEFAULT
+        && SETTINGS
+            .iter()
+            .find(|s| s.key == ch.key)
+            .and_then(|s| s.target.layer_default())
+            .is_some_and(|d| d == ch.to)
+}
+
 pub fn validate_changes(
     profile: &DeviceProfile,
     hw: &Hardware,
@@ -279,20 +316,10 @@ pub fn validate_changes(
         }
 
         // Strip true no-ops (including when `default` already resolves to the exact same layer default)
+        if is_effective_noop(config, values, ch) {
+            continue;
+        }
         let actual_from = current_value(config, values, &ch.key, ch.target);
-        if actual_from == ch.to {
-            continue;
-        }
-        if ch.target == SettingTarget::SettingsIni
-            && actual_from == DEFAULT
-            && SETTINGS
-                .iter()
-                .find(|s| s.key == ch.key)
-                .and_then(|s| s.target.layer_default())
-                .is_some_and(|d| d == ch.to)
-        {
-            continue;
-        }
         let mut normalized = ch.clone();
         normalized.from = actual_from;
         effective.push(normalized);

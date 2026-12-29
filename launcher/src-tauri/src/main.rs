@@ -1143,6 +1143,7 @@ fn main() {
             save_import::commands::open_saves_folder,
             assistant::assistant_overview,
             assistant::assistant_propose_plan,
+            assistant::assistant_compare_profiles,
             assistant::assistant_apply_plan,
             assistant::assistant_undo_last,
             assistant::assistant_explain_setting,

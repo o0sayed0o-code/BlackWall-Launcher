@@ -32,7 +32,7 @@ use super::{
     kb::knowledge_base,
     profile::{DeviceProfile, FormFactor, GpuVendor, classify_device},
     session_store::SessionRecord,
-    validator::{apply_change_in_memory, current_value, validate_changes},
+    validator::{apply_change_in_memory, current_value, is_effective_noop, validate_changes},
 };
 
 pub struct EngineInput<'a> {
@@ -986,8 +986,8 @@ fn build_changes_for_goal(
     // --- 10) Deterministic VRAM Fit Refinement Loop (Guarantees 0% Over-Budget!) ---
     enforce_vram_fit(profile, input, &mut target_changes, &mut push_override_helper);
 
-    // --- 11) Filter out no-ops & Anti-Oscillation Hysteresis ---
-    target_changes.retain(|c| c.from != c.to);
+    // --- 11) Filter out effective no-ops (including omitted layer defaults) & Anti-Oscillation Hysteresis ---
+    target_changes.retain(|c| !is_effective_noop(input.config, input.values, c));
     apply_hysteresis_filter(
         &mut target_changes,
         input.recent_audit,
@@ -996,7 +996,7 @@ fn build_changes_for_goal(
         vram_critical || gpu_hang,
     );
 
-    // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 changes!) ---
+    // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 effective changes!) ---
     if target_changes.is_empty() && perf_stressed {
         run_escalation_pass(
             profile,
@@ -1011,7 +1011,7 @@ fn build_changes_for_goal(
             &mut target_changes,
         );
         enforce_vram_fit(profile, input, &mut target_changes, &mut push_override_helper);
-        target_changes.retain(|c| c.from != c.to);
+        target_changes.retain(|c| !is_effective_noop(input.config, input.values, c));
         apply_hysteresis_filter(
             &mut target_changes,
             input.recent_audit,
@@ -1401,7 +1401,7 @@ fn detect_post_apply_regression(input: &EngineInput<'_>, effective_budget_mb: f3
     })
 }
 
-fn push_override_helper(
+pub(crate) fn push_override_helper(
     changes: &mut Vec<SettingChange>,
     config: &Config,
     values: &Values,
@@ -1444,7 +1444,7 @@ fn push_override_helper(
     });
 }
 
-fn enforce_vram_fit(
+pub(crate) fn enforce_vram_fit(
     _profile: &DeviceProfile,
     input: &EngineInput<'_>,
     changes: &mut Vec<SettingChange>,
@@ -1667,7 +1667,7 @@ where
     }
 }
 
-fn draw_rank(v: &str) -> u8 {
+pub(crate) fn draw_rank(v: &str) -> u8 {
     match v.trim().to_ascii_lowercase().as_str() {
         "20%" => 1,
         "30%" => 2,
@@ -1681,7 +1681,7 @@ fn draw_rank(v: &str) -> u8 {
     }
 }
 
-fn density_rank(v: &str) -> u8 {
+pub(crate) fn density_rank(v: &str) -> u8 {
     match v.trim().to_ascii_lowercase().as_str() {
         "0%" => 0,
         "10%" => 1,
@@ -1694,7 +1694,7 @@ fn density_rank(v: &str) -> u8 {
     }
 }
 
-fn upscaler_mode_rank(v: &str) -> u8 {
+pub(crate) fn upscaler_mode_rank(v: &str) -> u8 {
     match v.trim().to_ascii_lowercase().as_str() {
         "ultra performance" => 1,
         "performance" => 2,
@@ -1706,7 +1706,7 @@ fn upscaler_mode_rank(v: &str) -> u8 {
     }
 }
 
-fn texture_rank(v: &str) -> u8 {
+pub(crate) fn texture_rank(v: &str) -> u8 {
     match v.trim().to_ascii_lowercase().as_str() {
         "2 levels down" => 1,
         "1 level down" => 2,
@@ -1714,7 +1714,7 @@ fn texture_rank(v: &str) -> u8 {
     }
 }
 
-fn fps_cap_rank(v: &str) -> u16 {
+pub(crate) fn fps_cap_rank(v: &str) -> u16 {
     let lower = v.trim().to_ascii_lowercase();
     if lower == "uncapped" || lower == DEFAULT {
         return 999;
@@ -1722,7 +1722,7 @@ fn fps_cap_rank(v: &str) -> u16 {
     lower.parse::<u16>().unwrap_or(999)
 }
 
-fn console_rank(v: &str) -> u8 {
+pub(crate) fn console_rank(v: &str) -> u8 {
     match v.trim().to_ascii_lowercase().as_str() {
         "series-s" => 1,
         "series-x" => 2,
@@ -1730,14 +1730,14 @@ fn console_rank(v: &str) -> u8 {
     }
 }
 
-fn bool_on_rank(v: &str) -> u8 {
+pub(crate) fn bool_on_rank(v: &str) -> u8 {
     match v.trim().to_ascii_lowercase().as_str() {
         "on" | "true" | "2x" | "3x" | "4x" => 1,
         _ => 0,
     }
 }
 
-fn resolution_pixels(s: &str) -> Option<u64> {
+pub(crate) fn resolution_pixels(s: &str) -> Option<u64> {
     let (w, h) = s.trim().split_once('x').or_else(|| s.trim().split_once('×'))?;
     Some(w.trim().parse::<u64>().ok()? * h.trim().parse::<u64>().ok()?)
 }
@@ -1789,7 +1789,7 @@ fn step_down_texture(v: &str) -> Option<&'static str> {
     }
 }
 
-fn compare_load_direction(key: &str, from: &str, to: &str) -> Option<std::cmp::Ordering> {
+pub(crate) fn compare_load_direction(key: &str, from: &str, to: &str) -> Option<std::cmp::Ordering> {
     match key {
         "draw_scale" => Some(draw_rank(to).cmp(&draw_rank(from))),
         "crowd_density" | "traffic_density" => Some(density_rank(to).cmp(&density_rank(from))),
@@ -1815,7 +1815,7 @@ fn is_step_down(key: &str, from: &str, to: &str) -> bool {
     matches!(compare_load_direction(key, from, to), Some(std::cmp::Ordering::Less))
 }
 
-fn directional_effect(key: &str, from: &str, to: &str, base: EffectVector) -> EffectVector {
+pub(crate) fn directional_effect(key: &str, from: &str, to: &str, base: EffectVector) -> EffectVector {
     if key == "frame_generation" {
         return if bool_on_rank(to) > bool_on_rank(from) {
             EffectVector {
@@ -2249,6 +2249,7 @@ mod tests {
             findings: vec![],
             recommended_plan: None,
             dismissed: false,
+            active_profile: Some("Profile 1".into()),
         };
         let after_metrics = SessionMetrics {
             avg_fps: Some(21.0),
@@ -2348,6 +2349,91 @@ mod tests {
         assert_eq!(mod_adv.severity, Severity::Info);
         assert_eq!(mod_adv.mod_name.as_deref(), Some("Kerosene.asi"));
         assert!(plan.confidence >= 0.94);
+    }
+
+    #[test]
+    fn escalation_triggers_when_only_layer_default_noops_exist() {
+        // Reproduces real Legion Go Session 9 state:
+        // upscaler_sharpener/frame_pacing/anisotropic_filtering/full_reflections omitted from settings.ini
+        // (so current_value == "default" while layer defaults already match "rcas"/"on"/"off").
+        // Before v1.3.2, those 4 effective no-ops masked `target_changes.is_empty()`, skipping escalation!
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let mut cfg = Config::default();
+        cfg.active_profile = "AI Tuned".into();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+        cfg.launch.allow_tearing = true;
+        cfg.launch.vsync = false;
+        cfg.launch.async_compute = true;
+        cfg.launch.lazy_pipelines = true;
+        cfg.launch.rain_fix = true;
+
+        let values = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "performance".into()),
+            ("upscaler_sharpening".into(), "0.3".into()),
+            ("frame_rate".into(), "30".into()),
+            ("frame_generation".into(), "off".into()),
+            ("draw_scale".into(), "60%".into()),
+            ("crowd_density".into(), "40%".into()),
+            ("traffic_density".into(), "40%".into()),
+            ("texture_detail".into(), "1 level down".into()),
+            ("perf_alerts".into(), "auto".into()),
+        ]);
+
+        let findings = vec![Finding {
+            id: "low_fps".into(),
+            severity: Severity::Warn,
+            confidence: 0.92,
+            title_en: "Low average FPS".into(),
+            title_ar: "متوسط إطارات منخفض".into(),
+            detail_en: "17.1 median FPS under GPU load".into(),
+            detail_ar: "الوسيط 17.1 إطار تحت ضغط الكرت".into(),
+            evidence: vec![],
+            related_settings: vec!["upscaler_mode".into(), "draw_scale".into()],
+            mod_name: None,
+            session_id: Some("session-9".into()),
+        }];
+        let metrics = SessionMetrics {
+            duration_secs: 744,
+            avg_fps: Some(17.2),
+            p50_fps: Some(17.1),
+            p1_low_fps: Some(10.8),
+            vram_peak_mb: Some(7353),
+            vram_budget_mb: Some(10247),
+            avg_present_ms: Some(45.3),
+            avg_prep_ms: Some(11.7),
+            bottleneck: Some("gpu".into()),
+            ..Default::default()
+        };
+
+        let plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(7353),
+            config: &cfg,
+            values: &values,
+            goal: Goal::Handheld,
+            findings: &findings,
+            session_metrics: Some(&metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: false,
+        })
+        .expect("plan must validate");
+
+        assert!(
+            plan.changes.iter().any(|c| c.key == "draw_scale" && c.to == "50%"),
+            "Escalation must step draw_scale 60% -> 50%, got: {:?}",
+            plan.changes.iter().map(|c| (&c.key, &c.from, &c.to)).collect::<Vec<_>>()
+        );
+        // Should NOT drop texture_detail when VRAM peak is only 71.8% and no ram_pressure finding exists!
+        assert!(
+            !plan.changes.iter().any(|c| c.key == "texture_detail"),
+            "Texture detail must stay sharper when VRAM is at 71.8%"
+        );
     }
 
     #[test]

@@ -37,6 +37,7 @@ const { aiStore, defaultAssistantSettings } = await import('../src/assistant/sto
 const { aiStr, formatSecs, goalText, verdictText } = await import('../src/assistant/copy.ts')
 const { renderFab } = await import('../src/assistant/fab.ts')
 const { renderRecommendModal } = await import('../src/assistant/recommend.ts')
+const { renderCompareModal } = await import('../src/assistant/compare.ts')
 const { renderAssistantDrawer } = await import('../src/assistant/panel.ts')
 const { renderAssistantLauncherSection } = await import('../src/assistant/controls-rows.ts')
 
@@ -274,5 +275,110 @@ test('Local AI tab renders opt-in llama-server download button only when missing
   assert.ok(!readyHtml.includes('data-ai-action="download-sidecar"'), 'button should hide once sidecar installed')
   assert.ok(readyHtml.includes('llama-server.exe'))
   aiStore.drawerOpen = false
+  await setLanguage('en', null)
+})
+
+test('Profile Comparison modal renders diffs, telemetry, Smart Hybrid checkboxes, and 3 decision actions in EN & AR', async () => {
+  state.config = { assistant: defaultAssistantSettings() }
+  aiStore.overview = { canUndo: true, sessions: [], auditCount: 2, kbCount: 276, profile: null, modelStatus: null }
+  aiStore.compareOpen = true
+  aiStore.compareLoading = false
+  aiStore.setComparison({
+    availableProfiles: ['Default', 'AI Tuned', 'Profile 1'],
+    activeProfile: 'AI Tuned',
+    leftProfile: 'Profile 1',
+    rightProfile: 'AI Tuned',
+    identicalCount: 62,
+    diffs: [
+      {
+        key: 'upscaler_mode',
+        label: 'Upscaler mode',
+        target: 'settings-ini',
+        isTunable: true,
+        leftValue: 'balanced',
+        rightValue: 'performance',
+        advantage: 'right_lighter',
+        noteEn: 'AI Tuned renders fewer pixels (faster GPU).',
+        noteAr: 'AI Tuned أخف على كرت الشاشة (إطارات أعلى).',
+      },
+      {
+        key: 'draw_scale',
+        label: 'Draw distance scale',
+        target: 'settings-ini',
+        isTunable: true,
+        leftValue: '50%',
+        rightValue: '60%',
+        advantage: 'left_lighter',
+        noteEn: 'Profile 1 lowers geometry & draw calls.',
+        noteAr: 'Profile 1 أخف على عدد الرسمات والأداء.',
+      },
+    ],
+    leftVram: { estimatedGb: 5.2, budgetGb: 10.0, verdict: 'fits' },
+    rightVram: { estimatedGb: 5.5, budgetGb: 10.0, verdict: 'fits' },
+    leftTelemetry: {
+      sessionCount: 1,
+      durationSecs: 16200,
+      avgFps: 18.1,
+      p50Fps: 17.1,
+      p1LowFps: 11.2,
+      p99FrameMs: 89.3,
+      vramPeakGb: 8.71,
+      vramBudgetGb: 9.55,
+      ramPressureHits: 0,
+      findingsCount: 1,
+      source: 'inferred',
+    },
+    rightTelemetry: {
+      sessionCount: 1,
+      durationSecs: 744,
+      avgFps: 17.2,
+      p50Fps: 17.1,
+      p1LowFps: 10.8,
+      p99FrameMs: 92.5,
+      vramPeakGb: 7.18,
+      vramBudgetGb: 10.01,
+      ramPressureHits: 14,
+      findingsCount: 2,
+      source: 'recorded',
+    },
+    hybridPlan: {
+      ...sampleProposal,
+      planId: 'bw-hybrid-1234',
+      changes: [
+        {
+          key: 'draw_scale',
+          label: 'Draw distance scale',
+          target: 'settings-ini',
+          from: '60%',
+          to: '50%',
+          reasonId: 'hybrid_profile_merge',
+          reasonEn: 'Adopted smoother value from Profile 1.',
+          reasonAr: 'اعتماد القيمة الأخف من Profile 1.',
+          effect: { fps: 2, vram: -1, cpu: -1, quality: -1, latency: 0 },
+          requiresRestart: false,
+          risk: 'safe',
+        },
+      ],
+    },
+    verdictEn: 'Found 2 differing setting(s): Smart Hybrid proposes 1 validated tweak(s).',
+    verdictAr: 'تم رصد 2 فروقات فعلية: يقترح الدمج الهجين 1 تعديل موثّق.',
+  })
+
+  for (const lang of ['en', 'ar']) {
+    await setLanguage(lang, null)
+    const html = renderCompareModal()
+    assert.ok(html.includes('Profile 1'), `${lang}: left profile missing`)
+    assert.ok(html.includes('AI Tuned'), `${lang}: right profile missing`)
+    assert.ok(html.includes('18.1'), `${lang}: left FPS telemetry missing`)
+    assert.ok(html.includes('17.2'), `${lang}: right FPS telemetry missing`)
+    assert.ok(html.includes('data-ai-action="apply-compare-selected"'), `${lang}: apply hybrid button missing`)
+    assert.ok(html.includes('data-ai-action="close-compare"'), `${lang}: keep current button missing`)
+    assert.ok(html.includes('data-ai-action="switch-to-profile"'), `${lang}: switch back to profile button missing`)
+    assert.ok(html.includes('data-ai-action="undo-last"'), `${lang}: undo button missing`)
+    assert.ok(html.includes('data-ai-check="draw_scale"'), `${lang}: hybrid checkbox missing`)
+  }
+
+  aiStore.compareOpen = false
+  aiStore.setComparison(null)
   await setLanguage('en', null)
 })

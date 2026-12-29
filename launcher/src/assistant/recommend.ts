@@ -3,7 +3,7 @@ import { aiStore } from './store'
 import type { PlanProposal, SessionRecord } from '../types'
 import { esc } from '../ui'
 
-function renderDiffChecklist(plan: PlanProposal, selected: Set<string>, scope: 'drawer' | 'modal', hasFindings = false): string {
+function renderDiffChecklist(plan: PlanProposal, selected: Set<string>, scope: 'drawer' | 'modal' | 'compare', hasFindings = false): string {
   if (!plan.changes.length) {
     const stressed = hasFindings
       || plan.findingsUsed.length > 0

@@ -8,6 +8,7 @@ import {
   applyPlan,
   clearAllAssistantData,
   clearSessions,
+  compareProfiles,
   downloadModel,
   downloadSidecar,
   fetchAssistantOverview,
@@ -16,9 +17,11 @@ import {
   pickLocalGgufFile,
   proposePlan,
   sendAssistantChat,
+  switchActiveProfile,
   undoLastApply,
   unloadLlm,
 } from './api'
+import { renderCompareModal } from './compare'
 import { aiStr } from './copy'
 import { closeSettingExplain, openSettingExplain, positionExplainPopover, renderExplainPopover } from './explain'
 import { applyFabPosition, renderFab, wireFabDragging } from './fab'
@@ -52,7 +55,7 @@ export function refreshAssistantUi(): void {
   const prevScrollTop = drawerBody?.scrollTop ?? 0
   if (input) aiStore.chatDraft = input.value
 
-  host.innerHTML = renderFab() + renderAssistantDrawer() + renderRecommendModal() + renderExplainPopover()
+  host.innerHTML = renderFab() + renderAssistantDrawer() + renderRecommendModal() + renderCompareModal() + renderExplainPopover()
   applyFabPosition()
   positionExplainPopover()
 
@@ -101,6 +104,11 @@ export function openAssistantDrawer(tab?: AssistantTab): void {
 export function closeAssistantOverlays(): boolean {
   if (aiStore.explainKey) {
     closeSettingExplain(refreshAssistantUi)
+    return true
+  }
+  if (aiStore.compareOpen) {
+    aiStore.compareOpen = false
+    refreshAssistantUi()
     return true
   }
   if (aiStore.recommendOpen) {
@@ -159,9 +167,59 @@ async function runApply(plan: PlanProposal, selected: Set<string>, asNewProfile:
       text: aiStr('appliedToast', outcome.appliedCount, outcome.activeProfile),
       kind: 'ok',
     }
-    // Refresh proposed diff against the newly applied settings
+    // Refresh proposed diff / comparison against the newly applied settings
     if (aiStore.drawerOpen && aiStore.activeTab === 'optimize') {
       const updated = await proposePlan(state.config, aiStore.goal).catch(() => null)
+      if (updated) aiStore.setProposal(updated)
+    }
+    if (aiStore.compareOpen) {
+      const prevLeft = aiStore.compareData?.leftProfile
+      const prevRight = aiStore.compareData?.rightProfile
+      const updatedCmp = await compareProfiles(state.config, prevLeft, prevRight).catch(() => null)
+      if (updatedCmp) aiStore.setComparison(updatedCmp)
+    }
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function runCompare(leftProfile?: string, rightProfile?: string): Promise<void> {
+  if (!state.config) return
+  aiStore.compareOpen = true
+  aiStore.compareLoading = true
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const cmp = await compareProfiles(state.config, leftProfile, rightProfile)
+    aiStore.setComparison(cmp)
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.compareLoading = false
+    refreshAssistantUi()
+  }
+}
+
+async function runSwitchProfile(name: string): Promise<void> {
+  if (!state.config || !name) return
+  aiStore.busyAction = 'switch'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const [nextConfig, nextValues] = await switchActiveProfile(state.config, name)
+    aiStore.syncSwitchedProfile(nextConfig, nextValues)
+    aiStore.banner = { text: aiStr('compareSwitchedToast', name), kind: 'ok' }
+    if (aiStore.compareOpen) {
+      const prevLeft = aiStore.compareData?.leftProfile
+      const prevRight = aiStore.compareData?.rightProfile
+      const updatedCmp = await compareProfiles(state.config, prevLeft, prevRight).catch(() => null)
+      if (updatedCmp) aiStore.setComparison(updatedCmp)
+    }
+    if (aiStore.drawerOpen && aiStore.activeTab === 'optimize') {
+      const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
       if (updated) aiStore.setProposal(updated)
     }
   } catch (err) {
@@ -181,6 +239,12 @@ async function runUndo(): Promise<void> {
     const outcome = await undoLastApply(state.config)
     aiStore.syncAfterApplyOrUndo(outcome)
     aiStore.banner = { text: aiStr('undoneToast', outcome.activeProfile), kind: 'ok' }
+    if (aiStore.compareOpen) {
+      const prevLeft = aiStore.compareData?.leftProfile
+      const prevRight = aiStore.compareData?.rightProfile
+      const updatedCmp = await compareProfiles(state.config, prevLeft, prevRight).catch(() => null)
+      if (updatedCmp) aiStore.setComparison(updatedCmp)
+    }
   } catch (err) {
     aiStore.banner = { text: String(err), kind: 'error' }
   } finally {
@@ -241,6 +305,28 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
         aiStore.recommendOpen = false
         refreshAssistantUi()
         break
+      case 'open-compare':
+        await runCompare()
+        break
+      case 'close-compare':
+        aiStore.compareOpen = false
+        refreshAssistantUi()
+        break
+      case 'apply-compare-selected':
+        if (aiStore.compareData?.hybridPlan) {
+          await runApply(aiStore.compareData.hybridPlan, aiStore.compareSelectedKeys, aiStore.compareAsNewProfile, false)
+        }
+        break
+      case 'apply-compare-all':
+        if (aiStore.compareData?.hybridPlan) {
+          await runApply(aiStore.compareData.hybridPlan, aiStore.compareSelectedKeys, aiStore.compareAsNewProfile, true)
+        }
+        break
+      case 'switch-to-profile': {
+        const profileName = actionEl.dataset.aiProfile
+        if (profileName) await runSwitchProfile(profileName)
+        break
+      }
       case 'close-explain':
         closeSettingExplain(refreshAssistantUi)
         break
@@ -271,8 +357,16 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
       case 'select-all':
       case 'select-none': {
         const scope = actionEl.dataset.aiScope
-        const plan = scope === 'modal' ? aiStore.recommendSession?.recommendedPlan : aiStore.proposal
-        const set = scope === 'modal' ? aiStore.recommendSelectedKeys : aiStore.selectedKeys
+        const plan = scope === 'modal'
+          ? aiStore.recommendSession?.recommendedPlan
+          : scope === 'compare'
+            ? aiStore.compareData?.hybridPlan
+            : aiStore.proposal
+        const set = scope === 'modal'
+          ? aiStore.recommendSelectedKeys
+          : scope === 'compare'
+            ? aiStore.compareSelectedKeys
+            : aiStore.selectedKeys
         set.clear()
         if (action === 'select-all' && plan) {
           for (const c of plan.changes) set.add(c.key)
@@ -400,7 +494,11 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
     const el = event.target as HTMLInputElement | HTMLSelectElement
     if (el instanceof HTMLInputElement && el.dataset.aiCheck) {
       const key = el.dataset.aiCheck
-      const set = el.dataset.aiScope === 'modal' ? aiStore.recommendSelectedKeys : aiStore.selectedKeys
+      const set = el.dataset.aiScope === 'modal'
+        ? aiStore.recommendSelectedKeys
+        : el.dataset.aiScope === 'compare'
+          ? aiStore.compareSelectedKeys
+          : aiStore.selectedKeys
       if (el.checked) set.add(key)
       else set.delete(key)
       refreshAssistantUi()
@@ -408,7 +506,15 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
     }
     if (el instanceof HTMLInputElement && el.dataset.aiProfileToggle) {
       if (el.dataset.aiProfileToggle === 'modal') aiStore.recommendAsNewProfile = el.checked
+      else if (el.dataset.aiProfileToggle === 'compare') aiStore.compareAsNewProfile = el.checked
       else aiStore.asNewProfile = el.checked
+      return
+    }
+    if (el instanceof HTMLSelectElement && el.dataset.aiCompareSelect) {
+      const side = el.dataset.aiCompareSelect
+      const nextLeft = side === 'left' ? el.value : aiStore.compareData?.leftProfile
+      const nextRight = side === 'right' ? el.value : aiStore.compareData?.rightProfile
+      void runCompare(nextLeft, nextRight)
       return
     }
     if (el instanceof HTMLInputElement && el.dataset.aiPref) {

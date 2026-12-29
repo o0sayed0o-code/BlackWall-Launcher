@@ -9,6 +9,7 @@ import type {
   EffectCard,
   ModelDownloadProgress,
   PlanProposal,
+  ProfileComparison,
   SessionRecord,
   UndoOutcome,
 } from '../types'
@@ -77,9 +78,23 @@ class AssistantStore {
   explainCard: EffectCard | null = null
   explainAnchorRect: DOMRect | null = null
 
+  // Profile Comparison & Smart Hybrid modal
+  compareOpen = false
+  compareLoading = false
+  compareData: ProfileComparison | null = null
+  compareSelectedKeys = new Set<string>()
+  compareAsNewProfile = true
+
   setProposal(proposal: PlanProposal | null): void {
     this.proposal = proposal
     this.selectedKeys = new Set(proposal ? proposal.changes.map(c => c.key) : [])
+  }
+
+  setComparison(data: ProfileComparison | null): void {
+    this.compareData = data
+    this.compareSelectedKeys = new Set(
+      data?.hybridPlan ? data.hybridPlan.changes.map(c => c.key) : [],
+    )
   }
 
   openRecommendation(session: SessionRecord): void {
@@ -99,6 +114,15 @@ class AssistantStore {
     if (this.overview) {
       this.overview.canUndo = outcome.canUndo
     }
+    views.refreshProfileControls()
+    views.refreshSettingsViewPreservingFocus()
+    views.updateChrome()
+  }
+
+  syncSwitchedProfile(config: Config, values: typeof state.values): void {
+    state.config = config
+    state.values = values
+    ensureAssistantConfig(state.config)
     views.refreshProfileControls()
     views.refreshSettingsViewPreservingFocus()
     views.updateChrome()

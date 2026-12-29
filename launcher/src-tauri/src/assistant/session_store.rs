@@ -29,6 +29,9 @@ pub struct SessionRecord {
     pub recommended_plan: Option<PlanProposal>,
     #[serde(default)]
     pub dismissed: bool,
+    /// Name of the active launcher profile during this session (`v1.3.2+`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_profile: Option<String>,
 }
 
 fn sessions_path(base: &Path) -> PathBuf {
@@ -96,6 +99,7 @@ mod tests {
                 findings: vec![],
                 recommended_plan: None,
                 dismissed: false,
+                active_profile: Some("Default".into()),
             };
             save_session(tmp.path(), rec, DEFAULT_MAX_SESSIONS).unwrap();
         }

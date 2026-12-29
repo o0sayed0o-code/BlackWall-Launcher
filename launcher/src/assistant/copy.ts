@@ -122,6 +122,38 @@ const DICT: Record<string, BiEntry> = {
   quickPrompt2: ['Fix stutter / low FPS', 'عندي تقطيع وهبوط فريمات'],
   quickPrompt3: ['Explain upscaler_mode', 'اشرح لي upscaler_mode'],
   quickPrompt4: ['Analyze last session', 'حلّل آخر جلسة لعب'],
+  quickPrompt5: ['Compare my profile vs AI Tuned', 'قارن بروفايلي مع AI Tuned'],
+
+  // Profile Comparison & Smart Hybrid Merge
+  compareProfilesBtn: ['Compare with My Profile', 'مقارنة مع بروفايلي'],
+  compareTitle: ['Profile Comparison & Smart Hybrid', 'مقارنة البروفايلات والدمج الذكي'],
+  compareSub: [
+    'Review exact differences and real session metrics, then apply the Smart Hybrid, keep your latest setup, or switch back.',
+    'راجع الفروقات الدقيقة وأرقام اللعب الحقيقية، ثم طبّق الدمج الذكي، أو ابقَ على آخر تعديل، أو ارجع لبروفايلك بضغطة واحدة.',
+  ],
+  compareLoading: ['Comparing profiles & session telemetry…', 'جاري مقارنة البروفايلات وسجلات اللعب…'],
+  compareLeftLabel: ['Your profile', 'بروفايلك المخصّص'],
+  compareRightLabel: ['Compared against', 'مقابل تعديل الذكاء'],
+  compareActiveBadge: ['Active', 'نشط الآن'],
+  compareSharedBadge: ['{0} shared settings preserved identically', 'تم الحفاظ على {0} إعداد مشترك بدون تغيير'],
+  compareDiffsHeading: ['Actual differences ({0})', 'الفروقات الفعلية فقط ({0})'],
+  compareNoDiffs: ['Both profiles currently have identical effective settings.', 'البروفايلان متطابقان تماماً في الإعدادات الفعلية حالياً.'],
+  compareColSetting: ['Setting', 'الإعداد'],
+  compareTelemetryRecorded: ['Recorded telemetry ({0} runs)', 'أداء مسجّل ({0} جلسات)'],
+  compareTelemetryInferred: ['Session history ({0} runs)', 'من سجل الجلسات ({0} جلسات)'],
+  compareNoTelemetry: ['No gameplay session recorded on this profile yet', 'لم تُسجَّل جلسة لعب على هذا البروفايل بعد'],
+  compareHybridHeading: ['Smart Hybrid Suggestion (Best of Both)', 'مقترح الدمج الهجين الذكي (أفضل ما في البروفايلين)'],
+  compareHybridAlreadyOptimal: [
+    'Your active profile already matches the Smart Hybrid optimum between these two profiles!',
+    'بروفايلك النشط يطابق بالفعل أفضل دمج هجين بين هذين البروفايلين!',
+  ],
+  compareApplyHybrid: ['Apply Selected Hybrid ({0})', 'تطبيق الدمج المحدد ({0})'],
+  compareApplyAllHybrid: ['Apply Full Hybrid ({0})', 'تطبيق كل الدمج ({0})'],
+  compareKeepCurrent: ['Keep Current Settings', 'البقاء على آخر تعديل'],
+  compareSwitchToProfile: ['Switch Back to "{0}"', 'الرجوع لبروفايلي "{0}"'],
+  compareSwitchedToast: ['Switched active profile to "{0}".', 'تم تفعيل بروفايل "{0}" بنجاح.'],
+  compareLighterBadge: ['Lighter', 'أخف'],
+  compareCustomBadge: ['Custom', 'مخصّص'],
 
   // Local Model Manager
   modelHeading: ['Offline Local LLM (Optional)', 'نموذج الذكاء الاصطناعي المحلي (أوفلاين)'],

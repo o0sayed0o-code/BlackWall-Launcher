@@ -107,6 +107,9 @@ function renderOptimizeTab(): string {
         <button type="button" class="btn sm primary" data-ai-action="analyze-now"${busy ? ' disabled' : ''}>
           ✦ ${busy && aiStore.busyAction === 'analyze' ? aiEsc('analyzing') : aiEsc('analyzeBtn')}
         </button>
+        <button type="button" class="btn sm" data-ai-action="open-compare"${busy ? ' disabled' : ''}>
+          ⇄ ${aiEsc('compareProfilesBtn')}
+        </button>
         ${ov?.canUndo ? `
           <button type="button" class="btn sm" data-ai-action="undo-last"${busy ? ' disabled' : ''}>
             ${busy && aiStore.busyAction === 'undo' ? aiEsc('undoing') : aiEsc('undoLast')}
@@ -189,6 +192,7 @@ function renderChatTab(): string {
     aiStr('quickPrompt2'),
     aiStr('quickPrompt3'),
     aiStr('quickPrompt4'),
+    aiStr('quickPrompt5'),
   ]
 
   const feedHtml = aiStore.messages.length === 0

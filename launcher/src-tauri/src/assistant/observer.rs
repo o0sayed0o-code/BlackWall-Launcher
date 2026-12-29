@@ -529,6 +529,7 @@ impl LiveObserver {
             findings,
             recommended_plan: plan,
             dismissed: false,
+            active_profile: Some(config.active_profile.clone()),
         }
     }
 }

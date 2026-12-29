@@ -896,6 +896,118 @@ html[dir="rtl"] .bw-ai-drawer {
   font-size: 12.5px;
 }
 
+/* ---------- Profile Comparison & Smart Hybrid Modal ---------- */
+.bw-ai-modal-wide {
+  width: min(740px, 96vw);
+}
+
+.bw-ai-compare-pickers {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 10px;
+}
+
+.bw-ai-compare-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bw-ai-compare-vs {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--accent);
+  padding-bottom: 8px;
+}
+
+.bw-ai-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bw-ai-compare-side {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bw-ai-compare-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(74px, 1fr));
+  gap: 6px;
+}
+
+.bw-ai-compare-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bw-ai-compare-item {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs, 6px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.bw-ai-compare-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.3fr) minmax(90px, 1fr) minmax(90px, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.bw-ai-compare-row.is-head {
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--fg-muted);
+}
+
+.bw-ai-compare-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.bw-ai-compare-val.is-lighter {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.bw-ai-compare-tag {
+  font-style: normal;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
+}
+
+@media (max-width: 620px) {
+  .bw-ai-compare-grid,
+  .bw-ai-compare-pickers {
+    grid-template-columns: 1fr;
+  }
+  .bw-ai-compare-vs {
+    text-align: center;
+    padding: 0;
+  }
+}
+
 /* ---------- Arabic RTL Typography Polish ---------- */
 html[dir="rtl"] .bw-ai-drawer,
 html[dir="rtl"] .bw-ai-modal,
