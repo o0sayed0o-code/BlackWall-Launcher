@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://o0sayed0o-code.github.io/BlackWall-Launcher/sitemap.xml
