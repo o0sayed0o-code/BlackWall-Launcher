@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/blackwall-icon.png" alt="Black Wall Launcher" width="132" height="132" />
+  <img src="assets/social-preview.png" alt="Black Wall Launcher — Direct3D 12 Runtime, 100% Offline AI Assistant &amp; 49-Mod Catalog" width="100%" />
 </p>
 
 <h1 align="center">Black Wall Launcher</h1>
@@ -13,6 +13,9 @@
   <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest">
     <img src="https://img.shields.io/badge/Release-v1.4.2-e8edf5?style=for-the-badge&logo=github&logoColor=070709&labelColor=0e0e12" alt="Release v1.4.2" />
   </a>
+  <a href="https://o0sayed0o-code.github.io/BlackWall-Launcher/">
+    <img src="https://img.shields.io/badge/Website-GitHub%20Pages-6366F1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Official Website" />
+  </a>
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows11&logoColor=white" alt="Windows x64" />
   <img src="https://img.shields.io/badge/Graphics-Direct3D%2012%20%7C%20NVIDIA%20%26%20AMD-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="Direct3D 12 NVIDIA and AMD" />
   <img src="https://img.shields.io/badge/AI%20Assistant-100%25%20Offline%20%7C%20Zero%20Hallucination-8B5CF6?style=for-the-badge" alt="Offline Hybrid AI Assistant" />
@@ -24,12 +27,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases"><strong>Download Latest Release</strong></a> ·
-  <a href="#-offline-hybrid-ai-assistant-exclusive"><strong>Offline AI Assistant</strong></a> ·
-  <a href="#-built-in-49-mod-catalog--vise-v121"><strong>49-Mod Catalog</strong></a> ·
-  <a href="#-quick-start"><strong>Quick Start</strong></a> ·
-  <a href="CHANGELOG.md"><strong>Changelog</strong></a> ·
-  <a href="linux/README.md"><strong>Linux Guide</strong></a> ·
+  <a href="https://o0sayed0o-code.github.io/BlackWall-Launcher/"><strong>Official Website</strong></a> ·
+  <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest"><strong>Download v1.4.2</strong></a> ·
+  <a href="#offline-hybrid-ai-assistant-exclusive"><strong>Offline AI Assistant</strong></a> ·
+  <a href="#built-in-49-mod-catalog--vise-v121"><strong>49-Mod Catalog</strong></a> ·
+  <a href="#quick-start"><strong>Quick Start</strong></a> ·
+  <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/discussions"><strong>Discussions</strong></a> ·
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
