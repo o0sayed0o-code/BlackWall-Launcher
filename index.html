@@ -1,21 +1,22 @@
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
+<html lang="en" dir="ltr" data-theme="blackwall">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Black Wall Launcher — Direct3D 12 Runtime, 100% Offline AI Assistant &amp; 49-Mod Catalog</title>
-  <meta name="description" content="Black Wall Launcher (v1.4.2) is a high-stability Direct3D 12 runtime and Obsidian Monolith desktop launcher for Windows x64 featuring an exclusive 100% Offline Zero-Hallucination Hybrid AI Assistant (Qwen3), a built-in 49-Mod Catalog + Pure-Rust VISE v1.2.1 installer, NVIDIA/VRAM &amp; AMD stability guards, and 14 languages including native Arabic RTL." />
-  <meta name="keywords" content="Black Wall Launcher, BlackWall-Launcher, Direct3D 12 launcher, offline AI game assistant, Qwen3 local AI, VISE 1.2.1, ViceHook, 49 mod catalog, NVIDIA DLSS Ray Reconstruction, FSR, XeSS XeMFG, AMD Radeon stability, Arabic RTL game launcher, o0sayed0o-code" />
+  <meta name="description" content="Black Wall Launcher (v1.4.2) is a high-stability Direct3D 12 runtime and Obsidian Monolith desktop launcher for Windows x64 featuring an exclusive 100% Offline Zero-Hallucination Hybrid AI Assistant (Qwen3), a built-in 49-Mod Catalog + Pure-Rust VISE v1.2.1 installer, NVIDIA/VRAM &amp; AMD stability guards, and 14 languages including Arabic RTL." />
+  <meta name="keywords" content="Black Wall Launcher, BlackWall-Launcher, Direct3D 12 launcher, offline AI assistant, Qwen3 local AI, VISE 1.2.1, ViceHook, 49 mod catalog, NVIDIA DLSS Ray Reconstruction, FSR, XeSS XeMFG, AMD Radeon stability, Arabic RTL game launcher, o0sayed0o-code" />
   <meta name="author" content="o0sayed0o-code" />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <link rel="canonical" href="https://o0sayed0o-code.github.io/BlackWall-Launcher/" />
   <link rel="icon" type="image/png" href="blackwall-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
 
   <!-- Open Graph / Discord / Reddit / Social Preview -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Black Wall Launcher" />
-  <meta property="og:title" content="Black Wall Launcher v1.4.2 — Offline AI Assistant &amp; 49-Mod Catalog" />
-  <meta property="og:description" content="High-stability Direct3D 12 runtime &amp; Obsidian Monolith Windows launcher with a 100% Offline Zero-Hallucination Hybrid AI Assistant, 49 verified mods + VISE v1.2.1, NVIDIA/AMD/VRAM protection, and 14 languages (Arabic RTL)." />
+  <meta property="og:title" content="Black Wall Launcher v1.4.2 — 100% Offline AI Assistant &amp; 49-Mod Catalog" />
+  <meta property="og:description" content="High-stability Direct3D 12 runtime &amp; Obsidian Monolith Windows launcher with an exclusive 100% Offline Zero-Hallucination AI Assistant, 49 live-verified mods + VISE v1.2.1, NVIDIA/AMD/VRAM protection, and 14 languages (Arabic RTL)." />
   <meta property="og:url" content="https://o0sayed0o-code.github.io/BlackWall-Launcher/" />
   <meta property="og:image" content="https://o0sayed0o-code.github.io/BlackWall-Launcher/social-preview.png" />
   <meta property="og:image:width" content="1280" />
@@ -27,427 +28,376 @@
   <meta name="twitter:description" content="Direct3D 12 runtime &amp; desktop launcher featuring 100% offline zero-hallucination AI tuning, 49 verified mods + VISE v1.2.1, SHA-256 verified builds, and Arabic RTL." />
   <meta name="twitter:image" content="https://o0sayed0o-code.github.io/BlackWall-Launcher/social-preview.png" />
 
-  <!-- Google Structured Data (SoftwareApplication) -->
+  <!-- Google Structured Data: SoftwareApplication + FAQPage -->
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "Black Wall Launcher",
-    "alternateName": "BlackWall-Launcher",
-    "operatingSystem": "Windows 10, Windows 11 (x64)",
-    "applicationCategory": "GameApplication",
-    "softwareVersion": "1.4.2",
-    "datePublished": "2026-12-29",
-    "license": "https://www.gnu.org/licenses/gpl-3.0.en.html",
-    "url": "https://o0sayed0o-code.github.io/BlackWall-Launcher/",
-    "downloadUrl": "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/BlackWall-Setup.exe",
-    "installUrl": "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest",
-    "image": "https://o0sayed0o-code.github.io/BlackWall-Launcher/social-preview.png",
-    "author": {
-      "@type": "Person",
-      "name": "o0sayed0o-code",
-      "url": "https://github.com/o0sayed0o-code"
+  [
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Black Wall Launcher",
+      "alternateName": "BlackWall-Launcher",
+      "operatingSystem": "Windows 10, Windows 11 (x64)",
+      "applicationCategory": "GameApplication",
+      "softwareVersion": "1.4.2",
+      "datePublished": "2026-12-29",
+      "license": "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      "url": "https://o0sayed0o-code.github.io/BlackWall-Launcher/",
+      "downloadUrl": "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/BlackWall-Setup.exe",
+      "installUrl": "https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest",
+      "image": "https://o0sayed0o-code.github.io/BlackWall-Launcher/social-preview.png",
+      "author": {
+        "@type": "Person",
+        "name": "o0sayed0o-code",
+        "url": "https://github.com/o0sayed0o-code"
+      },
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "description": "High-stability Direct3D 12 runtime and Obsidian Monolith desktop launcher for Windows x64 featuring an exclusive 100% Offline Zero-Hallucination Hybrid AI Assistant (Qwen3), a built-in 49-Mod Catalog with Pure-Rust VISE v1.2.1 installer, NVIDIA/VRAM & AMD stability guards, and 14 languages including Arabic RTL."
     },
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    },
-    "description": "High-stability Direct3D 12 runtime and Obsidian Monolith desktop launcher for Windows x64 featuring an exclusive 100% Offline Hybrid AI Assistant, a 49-Mod Catalog with Pure-Rust VISE v1.2.1 installer, NVIDIA/VRAM & AMD stability guards, and 14 languages including Arabic RTL."
-  }
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Can I run Black Wall Launcher without installing it?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Download blackwall-win64.zip from Releases, extract it anywhere, and launch blackwall-launcher.exe directly. Place an empty blackwall-portable.txt next to the executable to keep all settings portable inside the same folder."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does the built-in AI Assistant require internet or download large files automatically?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Black Wall's deterministic Rust Expert Engine and Hardware Validator run 100% offline immediately with 0 MB downloaded. Optional local Qwen3-4B / 1.7B weights and llama-server are strictly opt-in and automatically unload from RAM before gameplay starts."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How safe is the built-in 49-Mod Catalog and VISE v1.2.1 installer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "All downloads are strictly opt-in via HTTPS allowlisted GitHub and git.gtahub.st releases with SHA-256 verification. Bundled .cmd/.ps1/.exe helper scripts are safely skipped, zip-slip paths are blocked, existing configs are preserved, and every install saves a 1-click rollback backup."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Black Wall collect telemetry or share personal settings?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Never. Black Wall has zero telemetry, zero cloud API keys, path-sanitized release binaries (0 local paths), and isolated per-user storage under %APPDATA%\\app.blackwall.launcher."
+          }
+        }
+      ]
+    }
+  ]
   </script>
-
-  <style>
-    :root {
-      --bg: #070709;
-      --bg-elevated: #0e0e12;
-      --surface: #15151c;
-      --surface-hover: #1f1f29;
-      --border: #252531;
-      --border-strong: #3e3e52;
-      --fg: #f3f5f8;
-      --fg-muted: #a6abb8;
-      --fg-subtle: #767c8c;
-      --accent: #e8edf5;
-      --accent-fg: #070709;
-      --ai: #8b5cf6;
-      --ai-soft: rgba(139, 92, 246, 0.14);
-      --ok: #34d399;
-      --cyan: #38bdf8;
-      --radius: 14px;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; color-scheme: dark; }
-
-    body {
-      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', sans-serif;
-      background:
-        radial-gradient(900px 520px at 50% -120px, rgba(139, 92, 246, 0.16), transparent 65%),
-        radial-gradient(700px 420px at 85% 18%, rgba(56, 189, 248, 0.08), transparent 60%),
-        var(--bg);
-      color: var(--fg);
-      line-height: 1.65;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    a { color: inherit; text-decoration: none; }
-    .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
-
-    /* Navbar */
-    header {
-      position: sticky; top: 0; z-index: 50;
-      backdrop-filter: blur(14px);
-      background: rgba(7, 7, 9, 0.82);
-      border-bottom: 1px solid var(--border);
-    }
-    .nav {
-      display: flex; align-items: center; justify-content: space-between;
-      height: 68px; gap: 16px;
-    }
-    .brand {
-      display: flex; align-items: center; gap: 12px;
-      font-weight: 800; letter-spacing: 0.06em; font-size: 16px;
-    }
-    .brand img {
-      width: 34px; height: 34px; border-radius: 8px;
-      border: 1px solid var(--border-strong);
-    }
-    .nav-links {
-      display: flex; align-items: center; gap: 20px;
-      font-size: 14px; color: var(--fg-muted);
-    }
-    .nav-links a:hover { color: var(--fg); }
-    .nav-actions { display: flex; align-items: center; gap: 10px; }
-
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-      padding: 10px 18px; border-radius: 10px; font-weight: 700; font-size: 14px;
-      border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg);
-      cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.12s;
-    }
-    .btn:hover { background: var(--surface-hover); border-color: var(--fg-muted); transform: translateY(-1px); }
-    .btn.primary {
-      background: var(--accent); color: var(--accent-fg); border-color: var(--accent);
-    }
-    .btn.primary:hover { background: #ffffff; }
-    .btn.ai-btn {
-      background: var(--ai-soft); border-color: rgba(139, 92, 246, 0.45); color: #ddd6fe;
-    }
-    .btn.ai-btn:hover { background: rgba(139, 92, 246, 0.24); }
-    .btn.sm { padding: 7px 13px; font-size: 13px; border-radius: 8px; }
-
-    /* Hero */
-    .hero { padding: 72px 0 48px; text-align: center; }
-    .pill-row {
-      display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px;
-      margin-bottom: 24px;
-    }
-    .pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
-      background: var(--surface); border: 1px solid var(--border); color: var(--fg-muted);
-    }
-    .pill.ai { background: var(--ai-soft); border-color: rgba(139, 92, 246, 0.4); color: #ddd6fe; }
-    .pill.ok { background: rgba(52, 211, 153, 0.1); border-color: rgba(52, 211, 153, 0.35); color: #a7f3d0; }
-
-    .hero h1 {
-      font-size: clamp(34px, 5vw, 56px); font-weight: 900; line-height: 1.12;
-      letter-spacing: -0.025em; margin-bottom: 18px;
-      background: linear-gradient(180deg, #ffffff 10%, #aeb6c7 100%);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    }
-    .hero p.lead {
-      max-width: 760px; margin: 0 auto 30px; font-size: 17px; color: var(--fg-muted);
-    }
-    .hero-cta {
-      display: flex; flex-wrap: wrap; justify-content: center; gap: 12px;
-      margin-bottom: 36px;
-    }
-    .banner-wrap {
-      max-width: 960px; margin: 0 auto; border-radius: 18px; overflow: hidden;
-      border: 1px solid var(--border-strong);
-      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.03);
-      background: var(--bg-elevated);
-    }
-    .banner-wrap img { display: block; width: 100%; height: auto; }
-
-    /* Stats strip */
-    .stats {
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px;
-      margin: 44px 0 64px;
-    }
-    .stat {
-      background: var(--bg-elevated); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 20px; text-align: center;
-    }
-    .stat strong { display: block; font-size: 28px; font-weight: 900; color: var(--fg); }
-    .stat span { font-size: 13px; color: var(--fg-muted); }
-
-    /* Sections */
-    section { padding: 48px 0; }
-    .section-head { text-align: center; max-width: 720px; margin: 0 auto 36px; }
-    .section-head h2 { font-size: clamp(24px, 3.2vw, 34px); font-weight: 800; margin-bottom: 10px; }
-    .section-head p { color: var(--fg-muted); font-size: 15px; }
-
-    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-
-    .card {
-      background: var(--bg-elevated); border: 1px solid var(--border);
-      border-radius: var(--radius); padding: 24px;
-      transition: border-color 0.15s;
-    }
-    .card:hover { border-color: var(--border-strong); }
-    .card.highlight {
-      border-color: rgba(139, 92, 246, 0.45);
-      background: linear-gradient(180deg, rgba(139, 92, 246, 0.08), var(--bg-elevated) 55%);
-    }
-    .card-tag {
-      display: inline-block; font-size: 11px; font-weight: 800; text-transform: uppercase;
-      letter-spacing: 0.07em; padding: 3px 9px; border-radius: 6px; margin-bottom: 12px;
-      background: var(--surface); color: var(--fg-muted); border: 1px solid var(--border);
-    }
-    .card-tag.ai { background: var(--ai-soft); color: #ddd6fe; border-color: rgba(139, 92, 246, 0.4); }
-    .card-tag.cyan { background: rgba(56, 189, 248, 0.12); color: #bae6fd; border-color: rgba(56, 189, 248, 0.35); }
-    .card-tag.ok { background: rgba(52, 211, 153, 0.12); color: #a7f3d0; border-color: rgba(52, 211, 153, 0.35); }
-
-    .card h3 { font-size: 19px; font-weight: 800; margin-bottom: 8px; }
-    .card p { font-size: 14px; color: var(--fg-muted); margin-bottom: 12px; }
-    .card ul { list-style: none; display: grid; gap: 7px; font-size: 13.5px; color: var(--fg-muted); }
-    .card ul li::before { content: "▸ "; color: var(--fg); font-weight: 700; }
-
-    /* Table */
-    .table-wrap {
-      overflow-x: auto; border-radius: var(--radius);
-      border: 1px solid var(--border); background: var(--bg-elevated);
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 14px; }
-    th, td { padding: 14px 18px; border-bottom: 1px solid var(--border); text-align: start; }
-    th { background: var(--surface); font-weight: 800; font-size: 13px; color: var(--fg); }
-    tr:last-child td { border-bottom: none; }
-    .yes { color: var(--ok); font-weight: 800; }
-    .dim { color: var(--fg-subtle); }
-
-    /* Code / Checksums */
-    .code-box {
-      background: #0a0a0e; border: 1px solid var(--border); border-radius: 12px;
-      padding: 18px; font-family: ui-monospace, 'Cascadia Code', Consolas, monospace;
-      font-size: 13px; color: #dbeafe; overflow-x: auto; position: relative;
-      direction: ltr; text-align: left;
-    }
-    .copy-btn {
-      position: absolute; top: 12px; right: 12px;
-      padding: 5px 10px; font-size: 12px; border-radius: 6px;
-      border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg);
-      cursor: pointer;
-    }
-    .copy-btn:hover { background: var(--surface-hover); }
-
-    footer {
-      border-top: 1px solid var(--border); padding: 36px 0 56px;
-      color: var(--fg-subtle); font-size: 13.5px; text-align: center;
-    }
-    .footer-links {
-      display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; margin-bottom: 14px;
-    }
-    .footer-links a { color: var(--fg-muted); }
-    .footer-links a:hover { color: var(--fg); }
-
-    @media (max-width: 860px) {
-      .nav-links { display: none; }
-      .stats { grid-template-columns: repeat(2, 1fr); }
-      .grid-2, .grid-3 { grid-template-columns: 1fr; }
-    }
-  </style>
 </head>
 <body>
   <header>
     <div class="container nav">
       <a class="brand" href="#">
-        <img src="blackwall-icon.png" alt="Black Wall Icon" />
+        <img src="blackwall-icon.png" alt="Black Wall Launcher Icon" />
         <span>BLACK WALL</span>
       </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#ai" data-en="Offline AI" data-ar="الذكاء الأوفلاين">Offline AI</a>
-        <a href="#mods" data-en="49-Mod Catalog" data-ar="كتالوج 49 مود">49-Mod Catalog</a>
-        <a href="#stability" data-en="Stability" data-ar="الاستقرار والأداء">Stability</a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#ai-lab" data-en="Offline AI Lab" data-ar="تجربة الذكاء الأوفلاين">Offline AI Lab</a>
+        <a href="#mods-catalog" data-en="49-Mod Catalog" data-ar="كتالوج 49 مود">49-Mod Catalog</a>
+        <a href="#architecture" data-en="Architecture" data-ar="المعمارية والاستقرار">Architecture</a>
         <a href="#download" data-en="Download" data-ar="التنزيل">Download</a>
+        <a href="#faq" data-en="FAQ" data-ar="الأسئلة الشائعة">FAQ</a>
       </nav>
-      <div class="nav-actions">
-        <button id="lang-toggle" class="btn sm" type="button" aria-label="Switch language">العربية</button>
-        <a class="btn sm primary" href="https://github.com/o0sayed0o-code/BlackWall-Launcher" target="_blank" rel="noopener">GitHub</a>
+      <div class="nav-controls">
+        <div class="theme-bar" role="group" aria-label="Live theme preview">
+          <button type="button" class="theme-dot" data-theme="blackwall" aria-pressed="true" title="Black Wall">
+            <span style="background:#070709"></span><span style="background:#e8edf5"></span>
+          </button>
+          <button type="button" class="theme-dot" data-theme="obsidian" aria-pressed="false" title="Obsidian">
+            <span style="background:#0c0c0c"></span><span style="background:#a3a3a3"></span>
+          </button>
+          <button type="button" class="theme-dot" data-theme="paper" aria-pressed="false" title="Paper">
+            <span style="background:#f7f6f3"></span><span style="background:#141413"></span>
+          </button>
+          <button type="button" class="theme-dot" data-theme="vice" aria-pressed="false" title="Vice">
+            <span style="background:#0b0714"></span><span style="background:#ff4d8d"></span>
+          </button>
+          <button type="button" class="theme-dot" data-theme="ocean" aria-pressed="false" title="Ocean">
+            <span style="background:#06111a"></span><span style="background:#18e0d0"></span>
+          </button>
+        </div>
+        <button id="lang-toggle" class="btn sm" type="button">العربية</button>
+        <a class="btn sm primary" href="https://github.com/o0sayed0o-code/BlackWall-Launcher" target="_blank" rel="noopener">
+          <span>GitHub</span>
+          <span id="gh-stars" style="opacity:0.8">★</span>
+        </a>
       </div>
     </div>
   </header>
 
   <main class="container">
+    <!-- HERO -->
     <section class="hero">
-      <div class="pill-row">
-        <span class="pill ok">v1.4.2 · Windows 10/11 x64</span>
-        <span class="pill ai" data-en="Exclusive: 100% Offline Zero-Hallucination AI" data-ar="حصري: ذكاء اصطناعي أوفلاين 100% بلا هلوسة">Exclusive: 100% Offline Zero-Hallucination AI</span>
-        <span class="pill" data-en="49 Verified Mods + VISE v1.2.1" data-ar="49 مود موثّق + VISE v1.2.1">49 Verified Mods + VISE v1.2.1</span>
-        <span class="pill" data-en="14 Languages · Arabic RTL" data-ar="14 لغة · دعم عربي RTL كامل">14 Languages · Arabic RTL</span>
+      <div class="hero-top">
+        <div class="badges-row">
+          <span class="pill live"><span class="pulse"></span> v1.4.2 · Windows 10/11 x64</span>
+          <span class="pill ai" data-en="Exclusive · 100% Offline Zero-Hallucination AI" data-ar="حصري · ذكاء اصطناعي أوفلاين 100% بلا هلوسة">Exclusive · 100% Offline Zero-Hallucination AI</span>
+          <span class="pill" data-en="49 Live-Verified Mods + VISE v1.2.1" data-ar="49 مود موثّق + VISE v1.2.1">49 Live-Verified Mods + VISE v1.2.1</span>
+          <span class="pill" data-en="14 Languages · Full Arabic RTL" data-ar="14 لغة · دعم عربي RTL كامل">14 Languages · Full Arabic RTL</span>
+        </div>
+
+        <h1 data-en="Obsidian Monolith Stability. Offline AI Intelligence." data-ar="استقرار مونوليثي فائق. وذكاء اصطناعي أوفلاين بلا هلوسة.">
+          Obsidian Monolith Stability. Offline AI Intelligence.
+        </h1>
+
+        <p class="lead"
+           data-en="Black Wall Launcher combines a hardened Direct3D 12 runtime, an exclusive 100% offline deterministic AI tuning engine, a 49-mod SHA-256 catalog with Pure-Rust VISE v1.2.1, and zero-leak privacy in one sleek Windows launcher."
+           data-ar="يجمع Black Wall Launcher بين محرك Direct3D 12 عالي الاستقرار، ومساعد ذكاء اصطناعي محلي أوفلاين 100% بلا هلوسة، وكتالوج مدمج من 49 موداً مع مثبّت VISE v1.2.1 النقي، وحماية كاملة لخصوصيتك في مشغّل واحد أنيق.">
+          Black Wall Launcher combines a hardened Direct3D 12 runtime, an exclusive 100% offline deterministic AI tuning engine, a 49-mod SHA-256 catalog with Pure-Rust VISE v1.2.1, and zero-leak privacy in one sleek Windows launcher.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn primary" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/BlackWall-Setup.exe"
+             data-en="Download Setup.exe (20.18 MB)" data-ar="تنزيل المثبّت Setup.exe (20.18 MB)">Download Setup.exe (20.18 MB)</a>
+          <a class="btn" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/blackwall-win64.zip"
+             data-en="Portable ZIP · No Install (26.54 MB)" data-ar="النسخة المحمولة ZIP بدون تثبيت (26.54 MB)">Portable ZIP · No Install (26.54 MB)</a>
+          <a class="btn ai-glow" href="#ai-lab"
+             data-en="✦ Try Interactive AI Demo" data-ar="✦ جرّب محاكي الذكاء الآن">✦ Try Interactive AI Demo</a>
+        </div>
       </div>
 
-      <h1 data-en="Black Wall Launcher" data-ar="مشغّل Black Wall">Black Wall Launcher</h1>
-      <p class="lead"
-         data-en="High-stability Direct3D 12 runtime and Obsidian Monolith desktop launcher engineered for smooth frame pacing, zero-hallucination local AI tuning, 1-click SHA-256 mod management, and verified zero-leak privacy."
-         data-ar="مشغّل Direct3D 12 عالي الاستقرار بتصميم أوبسيديان مونوليث يجمع بين مساعد ذكاء اصطناعي محلي أوفلاين 100% بلا هلوسة، وكتالوج مدمج من 49 موداً مع VISE v1.2.1، وحماية متقدمة لكروت NVIDIA وAMD والذاكرة، وخصوصية كاملة بلا أي مسارات أو تتبّع.">
-        High-stability Direct3D 12 runtime and Obsidian Monolith desktop launcher engineered for smooth frame pacing, zero-hallucination local AI tuning, 1-click SHA-256 mod management, and verified zero-leak privacy.
-      </p>
+      <!-- INTERACTIVE LAUNCHER PREVIEW WINDOW -->
+      <div class="mockup-shell" aria-label="Interactive Black Wall Launcher preview">
+        <div class="mockup-bar">
+          <div class="mockup-brand">
+            <img src="blackwall-icon.png" alt="" />
+            <span>BLACK WALL</span>
+          </div>
+          <div class="mockup-tabs">
+            <span class="mockup-tab active"><span data-en="SETTINGS" data-ar="الإعدادات">SETTINGS</span></span>
+            <span class="mockup-tab"><span data-en="SAVES" data-ar="ملفات الحفظ">SAVES</span></span>
+            <a class="mockup-tab" href="#mods-catalog"><span data-en="MODS (49)" data-ar="المعدّلات (49)">MODS (49)</span></a>
+            <a class="mockup-tab" href="#architecture"><span data-en="SYSTEM" data-ar="النظام">SYSTEM</span></a>
+          </div>
+          <a class="mockup-ai-fab" href="#ai-lab">
+            <span>✦ AI</span>
+            <span style="width:7px;height:7px;border-radius:50%;background:var(--ok);"></span>
+          </a>
+        </div>
 
-      <div class="hero-cta">
-        <a class="btn primary" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/BlackWall-Setup.exe"
-           data-en="Download Setup.exe (20.18 MB)" data-ar="تنزيل المثبّت Setup.exe (20.18 MB)">Download Setup.exe (20.18 MB)</a>
-        <a class="btn" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/blackwall-win64.zip"
-           data-en="Portable ZIP (No Install · 26.54 MB)" data-ar="النسخة المحمولة ZIP بدون تثبيت (26.54 MB)">Portable ZIP (No Install · 26.54 MB)</a>
-        <a class="btn ai-btn" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/tag/v1.4.2" target="_blank" rel="noopener"
-           data-en="Release Notes &amp; SHA-256" data-ar="ملاحظات الإصدار وبصمات SHA-256">Release Notes &amp; SHA-256</a>
+        <div class="mockup-body">
+          <div class="mockup-preset-row" role="group" aria-label="Interactive quality preset preview">
+            <button type="button" class="skew-btn" data-preset="max-fps"><span>Max FPS</span></button>
+            <button type="button" class="skew-btn active" data-preset="performance"><span>Performance</span></button>
+            <button type="button" class="skew-btn" data-preset="balanced"><span>Balanced</span></button>
+            <button type="button" class="skew-btn" data-preset="quality"><span>Quality</span></button>
+            <button type="button" class="skew-btn" data-preset="custom"><span>Custom</span></button>
+          </div>
+
+          <div class="mockup-grid">
+            <div class="mockup-rows">
+              <div class="m-row">
+                <strong data-en="Upscaling Technology" data-ar="تقنية رفع الدقة">Upscaling Technology</strong>
+                <span class="m-val" id="m-upscaler">DLSS / FSR</span>
+              </div>
+              <div class="m-row">
+                <strong data-en="Upscaling Mode" data-ar="وضع رفع الدقة">Upscaling Mode</strong>
+                <span class="m-val" id="m-mode">Performance</span>
+              </div>
+              <div class="m-row">
+                <strong data-en="RCAS Sharpness" data-ar="حدّة الصورة RCAS">RCAS Sharpness</strong>
+                <span class="m-val" id="m-sharp">0.30</span>
+              </div>
+              <div class="m-row">
+                <strong data-en="Ray Reconstruction Guard" data-ar="حماية Ray Reconstruction">Ray Reconstruction Guard</strong>
+                <span class="m-val" id="m-rr">Auto</span>
+              </div>
+            </div>
+
+            <div class="m-inspector">
+              <div>
+                <div class="vram-head">
+                  <span>VRAM</span>
+                  <span id="m-vram-txt">5.1–5.4 of 9.5 GB</span>
+                </div>
+                <div class="vram-track"><div class="vram-fill" id="m-vram-fill" style="width:57%"></div></div>
+              </div>
+              <p id="m-preset-note" style="font-size:13px;color:var(--fg-muted);"></p>
+              <div style="font-size:12px;color:var(--fg-subtle);" data-en="Tip: Try clicking the 5 theme dots in the top bar or the presets above!" data-ar="جرّب الضغط على أزرار الجودة أعلاه أو دوائر الثيمات الـ 5 في الشريط العلوي!">
+                Tip: Try clicking the 5 theme dots in the top bar or the presets above!
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="m-footer">
+          <div><strong>v1.4.2</strong> · <span data-en="Ready to play · Zero telemetry · 0 leaked paths" data-ar="جاهز للعب · صفر تتبّع · 0 مسارات شخصية">Ready to play · Zero telemetry · 0 leaked paths</span></div>
+          <a class="m-play" href="#download"><span data-en="▶ PLAY / DOWNLOAD" data-ar="▶ تنزيل النسخة">▶ PLAY / DOWNLOAD</span></a>
+        </div>
       </div>
 
-      <div class="banner-wrap">
-        <img src="social-preview.png" alt="Black Wall Launcher — Direct3D 12 Runtime, 100% Offline AI Assistant &amp; 49-Mod Catalog" width="1280" height="640" />
-      </div>
-
-      <div class="stats">
-        <div class="stat">
+      <!-- STATS -->
+      <div class="stats-grid">
+        <div class="stat-card">
           <strong>49</strong>
-          <span data-en="Live-Verified Catalog Mods" data-ar="موداً موثّقاً داخل الكتالوج">Live-Verified Catalog Mods</span>
+          <span data-en="Verified Catalog Mods" data-ar="موداً موثّقاً بالكتالوج">Verified Catalog Mods</span>
         </div>
-        <div class="stat">
+        <div class="stat-card">
           <strong>281</strong>
-          <span data-en="AI Knowledge Base Settings" data-ar="إعداداً مفهرساً للذكاء الاصطناعي">AI Knowledge Base Settings</span>
+          <span data-en="AI Knowledge Base Cards" data-ar="إعداداً مفهرساً للذكاء">AI Knowledge Base Cards</span>
         </div>
-        <div class="stat">
+        <div class="stat-card">
           <strong>14</strong>
-          <span data-en="Languages (Incl. Arabic RTL)" data-ar="لغة (تشمل العربية RTL)">Languages (Incl. Arabic RTL)</span>
+          <span data-en="Languages (Full Arabic RTL)" data-ar="لغة (تشمل العربية RTL)">Languages (Full Arabic RTL)</span>
         </div>
-        <div class="stat">
+        <div class="stat-card">
           <strong>0</strong>
-          <span data-en="Telemetry / Cloud Calls / Leaks" data-ar="تتبّع أو مفاتيح API أو مسارات شخصية">Telemetry / Cloud Calls / Leaks</span>
+          <span data-en="Cloud Calls · Leaks · Auto-Downloads" data-ar="اتصالات سحابية · تسريبات · تنزيل تلقائي">Cloud Calls · Leaks · Auto-Downloads</span>
         </div>
       </div>
     </section>
 
-    <section id="ai">
-      <div class="section-head">
-        <h2 data-en="Exclusive 100% Offline Hybrid AI Assistant" data-ar="المساعد الذكي الأوفلاين الهجين (الميزة الحصرية)">Exclusive 100% Offline Hybrid AI Assistant</h2>
-        <p data-en="Built directly into the launcher (Alt+A) with strict separation of powers: deterministic Rust analysis decides settings, never an unconstrained LLM."
-           data-ar="مدمج داخل المشغّل (Alt+A) بفصل صارم للصلاحيات: المحرك الخبير الحتمي ومدقّق العتاد فقط يقرران الإعدادات بدون أي هلوسة.">
-          Built directly into the launcher (Alt+A) with strict separation of powers: deterministic Rust analysis decides settings, never an unconstrained LLM.
+    <!-- SECTION 1: INTERACTIVE OFFLINE AI LAB -->
+    <section id="ai-lab" class="block">
+      <div class="sec-head">
+        <span class="sec-kicker ai" data-en="Exclusive Differentiator" data-ar="الميزة الحصرية">Exclusive Differentiator</span>
+        <h2 data-en="100% Offline Zero-Hallucination AI Assistant" data-ar="مساعد ذكاء اصطناعي أوفلاين 100% بلا هلوسة">
+          100% Offline Zero-Hallucination AI Assistant
+        </h2>
+        <p data-en="Click any real scenario below to see how Black Wall’s Always-On Observer, deterministic Rust Expert Engine, and fail-closed Hardware Validator diagnose and tune without risking a single bad setting."
+           data-ar="اضغط على أي سيناريو حقيقي أدناه لترى كيف يعمل المراقب الحي والمحرك الخبير الحتمي ومدقّق العتاد الصارم لتشخيص وتحسين جهازك بلا أي هلوسة.">
+          Click any real scenario below to see how Black Wall’s Always-On Observer, deterministic Rust Expert Engine, and fail-closed Hardware Validator diagnose and tune without risking a single bad setting.
         </p>
       </div>
 
-      <div class="grid-2">
-        <div class="card highlight">
-          <span class="card-tag ai" data-en="Zero Hallucination" data-ar="بلا هلوسة">Zero Hallucination</span>
-          <h3 data-en="Deterministic Rust Engine + Hardware Validator" data-ar="محرك خبير حتمي + مدقّق عتاد صارم">Deterministic Rust Engine + Hardware Validator</h3>
-          <p data-en="Backed by 281 indexed settings and strict GPU vendor gating (NVIDIA vs. AMD), every recommendation is checked before it can ever touch your config."
-             data-ar="مدعوم بـ 281 إعداداً مفهرساً وفحص صارم لنوع كرت الشاشة (NVIDIA / AMD) بحيث لا يُطبّق أي إعداد خاطئ أو غير مدعوم.">
-            Backed by 281 indexed settings and strict GPU vendor gating (NVIDIA vs. AMD), every recommendation is checked before it can ever touch your config.
-          </p>
-          <ul>
-            <li data-en="Always-On Observer tracks frame pacing, stalls, WDDM VRAM evictions &amp; ViceHook logs" data-ar="مراقب حيّ يرصد ثبات الإطارات وتقطيع الشيدرز وطرد VRAM وسجل ViceHook">Always-On Observer tracks frame pacing, stalls, WDDM VRAM evictions &amp; ViceHook logs</li>
-            <li data-en="Saves to an isolated AI Tuned profile with 1-click Undo" data-ar="يحفظ في بروفايل AI Tuned مستقل مع تراجع Undo بضغطة واحدة">Saves to an isolated AI Tuned profile with 1-click Undo</li>
-            <li data-en="Profile Comparison &amp; Smart Hybrid Merge (Custom vs. AI Tuned)" data-ar="مقارنة البروفايلات والدمج الهجين الذكي بين تعديلك وتعديل الذكاء">Profile Comparison &amp; Smart Hybrid Merge (Custom vs. AI Tuned)</li>
-          </ul>
+      <div class="ai-lab">
+        <div class="ai-scenarios" role="tablist" aria-label="AI scenarios">
+          <button type="button" class="ai-scenario-btn" data-scenario="rtx-vram" aria-selected="true">
+            <small>NVIDIA RTX 4060 · 8 GB</small>
+            <strong data-en="WDDM VRAM Eviction Spill" data-ar="طرد ذاكرة VRAM على كروت 8 GB">WDDM VRAM Eviction Spill</strong>
+            <span data-en="Catches MOVED OUT logs &amp; guards RR" data-ar="يرصد MOVED OUT ويحمي Ray Reconstruction">Catches MOVED OUT logs &amp; guards RR</span>
+          </button>
+          <button type="button" class="ai-scenario-btn" data-scenario="legion-amd" aria-selected="false">
+            <small>AMD Ryzen Z1E · Radeon 780M</small>
+            <strong data-en="Handheld Pacing &amp; Mod Spike" data-ar="ثبات الإطارات وتقطيع المودات على AMD">Handheld Pacing &amp; Mod Spike</strong>
+            <span data-en="Parses full ViceHook.log &amp; blocks NVIDIA flags" data-ar="يحلّل ViceHook.log ويحمي مسار AMD">Parses full ViceHook.log &amp; blocks NVIDIA flags</span>
+          </button>
+          <button type="button" class="ai-scenario-btn" data-scenario="hybrid-merge" aria-selected="false">
+            <small>Profile Diff · Smart Hybrid</small>
+            <strong data-en="Custom vs. AI Tuned Merge" data-ar="مقارنة تعديلك الخاص مع AI Tuned">Custom vs. AI Tuned Merge</strong>
+            <span data-en="Compare real FPS &amp; merge per-setting" data-ar="قارن الإطارات الحقيقية وادمج بضغطة واحدة">Compare real FPS &amp; merge per-setting</span>
+          </button>
+          <button type="button" class="ai-scenario-btn" data-scenario="mod-conflicts" aria-selected="false">
+            <small>Grounded 49-Mod Tooling</small>
+            <strong data-en="Loader &amp; Conflict Diagnostics" data-ar="فحص تعارضات المودات والمحمّلات">Loader &amp; Conflict Diagnostics</strong>
+            <span data-en="Audits VISE, ViceHook &amp; VIper proxies" data-ar="يفحص VISE وViceHook وVIper بدقة">Audits VISE, ViceHook &amp; VIper proxies</span>
+          </button>
         </div>
 
-        <div class="card">
-          <span class="card-tag" data-en="100% Opt-In Local LLM" data-ar="نموذج محلي اختياري 100%">100% Opt-In Local LLM</span>
-          <h3 data-en="Optional Local Qwen3-4B / 1.7B Sidecar" data-ar="دعم اختياري لنموذج Qwen3-4B / 1.7B محلياً">Optional Local Qwen3-4B / 1.7B Sidecar</h3>
-          <p data-en="The Expert Engine runs immediately with 0 MB downloaded. Optionally add verified llama-server + Qwen3 GGUF for natural Arabic &amp; English chat."
-             data-ar="يعمل المحرك الخبير فوراً بدون تنزيل أي ملف. ويمكنك اختيارياً تنزيل llama-server (تحقق SHA-256) مع Qwen3 لمحادثة عربية وإنجليزية طبيعية.">
-            The Expert Engine runs immediately with 0 MB downloaded. Optionally add verified llama-server + Qwen3 GGUF for natural Arabic &amp; English chat.
-          </p>
-          <ul>
-            <li data-en="Automatically unloads from RAM before gameplay starts" data-ar="يُفرَّغ تلقائياً من الرام قبل بدء اللعب لحفظ كامل الأداء">Automatically unloads from RAM before gameplay starts</li>
-            <li data-en="127.0.0.1 loopback-only — zero cloud API keys or data uploads" data-ar="يعمل محلياً فقط 127.0.0.1 — صفر مفاتيح سحابية وصفر رفع بيانات">127.0.0.1 loopback-only — zero cloud API keys or data uploads</li>
-            <li data-en="Grounded 49-mod explanations &amp; conflict diagnostics" data-ar="شرح موثّق لجميع المودات الـ 49 وفحص التعارضات فورياً">Grounded 49-mod explanations &amp; conflict diagnostics</li>
-          </ul>
+        <div class="ai-console">
+          <div class="ai-console-head">
+            <div class="ai-console-title">
+              <span>✦</span>
+              <span id="ai-console-title">WDDM VRAM Eviction Thrash Detected</span>
+            </div>
+            <span class="ai-badge" data-en="engine.rs + validator.rs · Opt-In Qwen3" data-ar="engine.rs + validator.rs · Qwen3 اختياري">engine.rs + validator.rs · Opt-In Qwen3</span>
+          </div>
+          <div id="ai-console-body" class="ai-console-body"></div>
         </div>
       </div>
     </section>
 
-    <section id="mods">
-      <div class="section-head">
-        <h2 data-en="Built-In 49-Mod Catalog &amp; Pure-Rust VISE v1.2.1" data-ar="كتالوج 49 موداً مدمجاً + مثبّت VISE v1.2.1 النقي">Built-In 49-Mod Catalog &amp; Pure-Rust VISE v1.2.1</h2>
-        <p data-en="Browse 6 curated categories with a sticky Click-to-Inspect Details Panel, SHA-256 verification, config preservation, and transactional 1-click Rollback."
-           data-ar="استعرض 6 تصنيفات منظّمة مع لوحة تفاصيل جانبية قبل التنزيل، وتحقق SHA-256، وحفظ تلقائي لإعداداتك، واستعادة Rollback بضغطة واحدة.">
-          Browse 6 curated categories with a sticky Click-to-Inspect Details Panel, SHA-256 verification, config preservation, and transactional 1-click Rollback.
+    <!-- SECTION 2: REAL INTERACTIVE 49-MOD CATALOG -->
+    <section id="mods-catalog" class="block">
+      <div class="sec-head">
+        <span class="sec-kicker" data-en="Live Built-In Data" data-ar="بيانات حقيقية من الكتالوج المدمج">Live Built-In Data</span>
+        <h2 data-en="Explore All 49 Verified Mods + VISE v1.2.1" data-ar="تصفّح جميع المودات الـ 49 الموثّقة + VISE v1.2.1">
+          Explore All 49 Verified Mods + VISE v1.2.1
+        </h2>
+        <p data-en="Every single mod below is wired directly inside Black Wall’s Mods tab with SHA-256 verification, config preservation, safe script skipping, and 1-click Rollback. Click any mod to inspect its contents."
+           data-ar="كل مود في القائمة أدناه مدمج فعلياً داخل تبويبة المعدّلات في Black Wall مع تحقق SHA-256 وحفظ إعداداتك واستعادة Rollback بضغطة واحدة. اضغط على أي مود لعرض تفاصيله ومحتوياته.">
+          Every single mod below is wired directly inside Black Wall’s Mods tab with SHA-256 verification, config preservation, safe script skipping, and 1-click Rollback. Click any mod to inspect its contents.
         </p>
       </div>
 
-      <div class="grid-3">
-        <div class="card">
-          <span class="card-tag cyan">36 Auto-Install · 13 Official</span>
-          <h3 data-en="6 Organized Categories" data-ar="6 كتالوجات مصنّفة">6 Organized Categories</h3>
-          <p data-en="Loaders (3), Trainers (9), PC Fixes &amp; QoL (16), Phone Apps (11), World &amp; Fun (8), and Multiplayer (2) — from GitHub &amp; git.gtahub.st."
-             data-ar="محمّلات (3)، ترينرز (9)، إصلاحات الحاسوب (16)، تطبيقات الهاتف (11)، العالم والمتعة (8)، واللعب الجماعي (2).">
-            Loaders (3), Trainers (9), PC Fixes &amp; QoL (16), Phone Apps (11), World &amp; Fun (8), and Multiplayer (2) — from GitHub &amp; git.gtahub.st.
-          </p>
-        </div>
-        <div class="card">
-          <span class="card-tag ok">Pure Rust · SHA-256 Pinned</span>
-          <h3 data-en="Bulletproof VISE v1.2.1" data-ar="تثبيت آمن لـ VISE v1.2.1">Bulletproof VISE v1.2.1</h3>
-          <p data-en="Safely skips bundled .cmd/.ps1 scripts, verifies proxy binary markers, writes .vise-install-manifest.json, and enables instant ON/OFF toggling."
-             data-ar="يتجاهل السكربتات المساعدة بأمان دون تنفيذها، يتحقق من البصمة الثنائية وSHA-256، ويوفر مفتاح تشغيل/إيقاف واستعادة فورية.">
-            Safely skips bundled .cmd/.ps1 scripts, verifies proxy binary markers, writes .vise-install-manifest.json, and enables instant ON/OFF toggling.
-          </p>
-        </div>
-        <div class="card">
-          <span class="card-tag">Details Inspector</span>
-          <h3 data-en="Inspect Before Installing" data-ar="اعرف التفاصيل قبل التثبيت">Inspect Before Installing</h3>
-          <p data-en="View What's Included, target folder, size, hotkeys, missing-loader 1-click helper, and conflict alerts before downloading a single byte."
-             data-ar="اعرض قائمة المحتويات ومجلد التثبيت والحجم والاختصارات والتعارضات مع زر تثبيت المحمّل المطلوب أولاً بضغطة واحدة.">
-            View What's Included, target folder, size, hotkeys, missing-loader 1-click helper, and conflict alerts before downloading a single byte.
-          </p>
-        </div>
+      <div class="cat-toolbar">
+        <input id="cat-search" class="cat-search" type="search" placeholder="Search 49 mods in English or Arabic..." aria-label="Search 49 catalog mods" />
+        <button id="cat-auto-only" class="cat-toggle" type="button" aria-pressed="false"
+                data-en="1-Click Auto-Install Only" data-ar="تثبيت مباشر بضغطة واحدة فقط">1-Click Auto-Install Only</button>
+      </div>
+
+      <div id="cat-pills" class="cat-pills" role="group" aria-label="Mod categories"></div>
+
+      <div class="cat-layout">
+        <div id="cat-list" class="cat-list" aria-live="polite"></div>
+        <aside id="mod-detail" class="mod-detail" aria-label="Selected mod details"></aside>
       </div>
     </section>
 
-    <section id="stability">
-      <div class="section-head">
-        <h2 data-en="Why Players Choose Black Wall" data-ar="لماذا يختار اللاعبون Black Wall؟">Why Players Choose Black Wall</h2>
-        <p data-en="Engineered for both NVIDIA RTX desktops and AMD Radeon / handheld systems with zero shader cache breakage."
-           data-ar="مصمّم لاستقرار كروت NVIDIA RTX وكروت AMD Radeon والأجهزة المحمولة مع الحفاظ التام على توافق الشيدرز والكاش.">
-          Engineered for both NVIDIA RTX desktops and AMD Radeon / handheld systems with zero shader cache breakage.
+    <!-- SECTION 3: ARCHITECTURE & STABILITY -->
+    <section id="architecture" class="block">
+      <div class="sec-head">
+        <span class="sec-kicker" data-en="Engineering Deep Dive" data-ar="التفاصيل الهندسية">Engineering Deep Dive</span>
+        <h2 data-en="Engineered for Stability, Speed &amp; Privacy" data-ar="مبني للاستقرار والأداء والخصوصية الصارمة">
+          Engineered for Stability, Speed &amp; Privacy
+        </h2>
+        <p data-en="Every subsystem is isolated, test-verified, and strictly guarded against regressions."
+           data-ar="كل مكوّن معزول ومختبر بدقة بـ 660+ اختبار تلقائي مع ضمان 0 بايت فرق في الشيدرز.">
+          Every subsystem is isolated, test-verified, and strictly guarded against regressions.
         </p>
       </div>
 
+      <div class="arch-tabs" role="tablist">
+        <button type="button" class="arch-tab" data-arch="nvidia" aria-selected="true" data-en="NVIDIA RTX &amp; VRAM" data-ar="NVIDIA RTX وVRAM">NVIDIA RTX &amp; VRAM</button>
+        <button type="button" class="arch-tab" data-arch="amd" aria-selected="false" data-en="AMD Radeon &amp; RAM Guard" data-ar="AMD Radeon وحماية الرام">AMD Radeon &amp; RAM Guard</button>
+        <button type="button" class="arch-tab" data-arch="xess" aria-selected="false" data-en="XeMFG, Controls &amp; HDR" data-ar="XeMFG والتحكم وHDR">XeMFG, Controls &amp; HDR</button>
+        <button type="button" class="arch-tab" data-arch="privacy" aria-selected="false" data-en="Zero-Leak Privacy" data-ar="الخصوصية والأمان">Zero-Leak Privacy</button>
+      </div>
+
+      <div id="arch-panel" class="arch-panel"></div>
+    </section>
+
+    <!-- SECTION 4: COMPARISON -->
+    <section class="block">
+      <div class="sec-head">
+        <h2 data-en="Black Wall vs. Standard Launchers" data-ar="مقارنة Black Wall مع المشغّلات التقليدية">Black Wall vs. Standard Launchers</h2>
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th data-en="Feature" data-ar="الميزة">Feature</th>
+              <th data-en="Capability" data-ar="الميزة">Capability</th>
               <th data-en="Black Wall v1.4.2" data-ar="Black Wall v1.4.2">Black Wall v1.4.2</th>
               <th data-en="Standard Launchers" data-ar="المشغّلات التقليدية">Standard Launchers</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td data-en="100% Offline Zero-Hallucination Hybrid AI Assistant + Smart Hybrid Merge" data-ar="مساعد ذكاء اصطناعي أوفلاين 100% بلا هلوسة + الدمج الهجين الذكي">100% Offline Zero-Hallucination Hybrid AI Assistant + Smart Hybrid Merge</td>
-              <td class="yes" data-en="Exclusive Built-In" data-ar="مدمج وحصري">Exclusive Built-In</td>
+              <td data-en="Built-In 100% Offline Hybrid AI Assistant (Observer + Engine + Validator + Opt-In Qwen3)" data-ar="مساعد ذكاء اصطناعي محلي أوفلاين 100% بلا هلوسة (مع Qwen3 اختياري)">Built-In 100% Offline Hybrid AI Assistant (Observer + Engine + Validator + Opt-In Qwen3)</td>
+              <td class="yes" data-en="Exclusive Built-In" data-ar="حصري ومدمج">Exclusive Built-In</td>
               <td class="dim" data-en="No" data-ar="غير متوفر">No</td>
             </tr>
             <tr>
-              <td data-en="Curated 49-Mod Catalog + Click-to-Inspect Details + Transactional Rollback" data-ar="كتالوج 49 موداً + لوحة التفاصيل + استعادة Rollback">Curated 49-Mod Catalog + Click-to-Inspect Details + Transactional Rollback</td>
-              <td class="yes" data-en="36 1-Click + 13 Official" data-ar="36 بضغطة واحدة + 13 رسمي">36 1-Click + 13 Official</td>
+              <td data-en="Profile Comparison &amp; Smart Hybrid Merge with 1-Click Undo" data-ar="مقارنة البروفايلات والدمج الهجين الذكي مع Undo">Profile Comparison &amp; Smart Hybrid Merge with 1-Click Undo</td>
+              <td class="yes" data-en="Yes" data-ar="نعم">Yes</td>
+              <td class="dim" data-en="No" data-ar="لا">No</td>
+            </tr>
+            <tr>
+              <td data-en="49-Mod Curated Catalog + Pure-Rust VISE v1.2.1 + Details Inspector + Rollback" data-ar="كتالوج 49 موداً + مثبّت VISE v1.2.1 النقي + لوحة التفاصيل + Rollback">49-Mod Curated Catalog + Pure-Rust VISE v1.2.1 + Details Inspector + Rollback</td>
+              <td class="yes" data-en="38 Auto + 11 Official" data-ar="38 تلقائي + 11 رسمي">38 Auto + 11 Official</td>
               <td class="dim" data-en="Manual / Partial" data-ar="يدوي / جزئي">Manual / Partial</td>
             </tr>
             <tr>
-              <td data-en="NVIDIA 9.5 GiB RR Deferral, Streamline Cleanup, WDDM Eviction Guard &amp; XeMFG" data-ar="حماية VRAM لـ NVIDIA وتحرير Streamline ودعم XeMFG">NVIDIA 9.5 GiB RR Deferral, Streamline Cleanup, WDDM Eviction Guard &amp; XeMFG</td>
-              <td class="yes" data-en="Built-In" data-ar="مدمج">Built-In</td>
+              <td data-en="NVIDIA 9.5 GiB RR Guard, Streamline Cleanup, WDDM Guard, XeMFG &amp; Stable AMD" data-ar="استقرار NVIDIA وVRAM وXeMFG مع الحفاظ على مسار AMD المستقر">NVIDIA 9.5 GiB RR Guard, Streamline Cleanup, WDDM Guard, XeMFG &amp; Stable AMD</td>
+              <td class="yes" data-en="All Built-In" data-ar="مدمجة بالكامل">All Built-In</td>
               <td class="dim" data-en="Partial" data-ar="جزئي">Partial</td>
             </tr>
             <tr>
-              <td data-en="Prepare Shaders RAM Guard (Prevents OOM on <= 24 GB RAM) &amp; Stable AMD Path" data-ar="حماية الرام أثناء تحضير الشيدرز + مسار AMD مستقر">Prepare Shaders RAM Guard (Prevents OOM on &lt;= 24 GB RAM) &amp; Stable AMD Path</td>
-              <td class="yes" data-en="On by Default" data-ar="مفعّل افتراضياً">On by Default</td>
-              <td class="dim" data-en="Varies" data-ar="متفاوت">Varies</td>
-            </tr>
-            <tr>
-              <td data-en="Path-Sanitized Release Binaries (0 Local Paths, 0 Telemetry) &amp; 14 Languages (Arabic RTL)" data-ar="ملفات تنفيذية نظيفة (0 مسارات شخصية / 0 تتبّع) + 14 لغة تشمل العربية RTL">Path-Sanitized Release Binaries (0 Local Paths, 0 Telemetry) &amp; 14 Languages (Arabic RTL)</td>
+              <td data-en="Zero-Leak Sanitized EXEs (0 Host Paths) &amp; 14 Languages (Full Arabic RTL)" data-ar="تنفيذيات نظيفة تماماً (0 مسارات شخصية) + 14 لغة (عربية RTL)">Zero-Leak Sanitized EXEs (0 Host Paths) &amp; 14 Languages (Full Arabic RTL)</td>
               <td class="yes" data-en="Verified SHA-256" data-ar="موثّق بـ SHA-256">Verified SHA-256</td>
               <td class="dim" data-en="Limited" data-ar="محدود">Limited</td>
             </tr>
@@ -456,46 +406,90 @@
       </div>
     </section>
 
-    <section id="download">
-      <div class="section-head">
-        <h2 data-en="Download &amp; Verify v1.4.2" data-ar="التنزيل والتحقق من البصمة v1.4.2">Download &amp; Verify v1.4.2</h2>
-        <p data-en="Choose the per-user Windows installer or zero-install portable ZIP, then verify SHA-256 checksums before running."
-           data-ar="اختر مثبّت ويندوز العادي أو النسخة المحمولة بدون تثبيت، وتحقق دائماً من بصمة SHA-256 قبل التشغيل.">
-          Choose the per-user Windows installer or zero-install portable ZIP, then verify SHA-256 checksums before running.
+    <!-- SECTION 5: DOWNLOAD & VERIFY -->
+    <section id="download" class="block">
+      <div class="sec-head">
+        <span class="sec-kicker" data-en="Verified Official Releases" data-ar="إصدارات رسمية موثّقة">Verified Official Releases</span>
+        <h2 data-en="Download Black Wall v1.4.2" data-ar="تنزيل Black Wall v1.4.2">Download Black Wall v1.4.2</h2>
+        <p data-en="Choose the clean per-user Windows installer or extract-and-play portable ZIP. Every release adapts automatically to your own GPU and hardware."
+           data-ar="اختر مثبّت ويندوز السهل أو النسخة المحمولة بدون تثبيت. يتكيّف البرنامج تلقائياً مع كرت الشاشة وعتاد جهازك عند أول تشغيل.">
+          Choose the clean per-user Windows installer or extract-and-play portable ZIP. Every release adapts automatically to your own GPU and hardware.
         </p>
       </div>
 
-      <div class="grid-2" style="margin-bottom: 18px;">
-        <div class="card">
-          <span class="card-tag ok">Recommended</span>
+      <div class="dl-grid">
+        <div class="dl-card featured">
+          <span class="sec-kicker" style="width:fit-content;margin:0;" data-en="Recommended Installer" data-ar="المثبّت الموصى به">Recommended Installer</span>
           <h3>BlackWall-Setup.exe</h3>
-          <p data-en="Per-user Windows installer (20.18 MB). Installs to %LOCALAPPDATA%\BlackWall with Desktop &amp; Start Menu shortcuts — no UAC admin needed."
-             data-ar="مثبّت ويندوز سهل للمستخدم (20.18 MB) مع اختصارات سطح المكتب وقائمة ابدأ — بدون الحاجة لصلاحيات مسؤول.">
-            Per-user Windows installer (20.18 MB). Installs to %LOCALAPPDATA%\BlackWall with Desktop &amp; Start Menu shortcuts — no UAC admin needed.
+          <p data-en="20.18 MB · Per-user NSIS installer into %LOCALAPPDATA%\BlackWall (no UAC admin required) with Start Menu &amp; Desktop shortcuts and in-place self-updater."
+             data-ar="20.18 MB · مثبّت ويندوز سهل للمستخدم بدون صلاحيات أدمن مع اختصارات سطح المكتب وقائمة ابدأ وتحديث ذاتي مدمج.">
+            20.18 MB · Per-user NSIS installer into %LOCALAPPDATA%\BlackWall (no UAC admin required) with Start Menu &amp; Desktop shortcuts and in-place self-updater.
           </p>
-          <a class="btn primary" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/BlackWall-Setup.exe"
-             data-en="Download BlackWall-Setup.exe" data-ar="تنزيل BlackWall-Setup.exe">Download BlackWall-Setup.exe</a>
+          <div>
+            <a class="btn primary" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/BlackWall-Setup.exe"
+               data-en="Download BlackWall-Setup.exe" data-ar="تنزيل BlackWall-Setup.exe">Download BlackWall-Setup.exe</a>
+          </div>
         </div>
-        <div class="card">
-          <span class="card-tag cyan">Zero-Install Portable</span>
+
+        <div class="dl-card">
+          <span class="sec-kicker" style="width:fit-content;margin:0;" data-en="Zero-Install Portable" data-ar="نسخة محمولة بدون تثبيت">Zero-Install Portable</span>
           <h3>blackwall-win64.zip</h3>
-          <p data-en="Portable archive (26.54 MB). Extract anywhere and run blackwall-launcher.exe directly. Create an empty blackwall-portable.txt for full portable config."
-             data-ar="نسخة محمولة بدون تثبيت (26.54 MB). فك الضغط وشغّل blackwall-launcher.exe مباشرة.">
-            Portable archive (26.54 MB). Extract anywhere and run blackwall-launcher.exe directly. Create an empty blackwall-portable.txt for full portable config.
+          <p data-en="26.54 MB · Extract anywhere and double-click blackwall-launcher.exe immediately. Add an empty blackwall-portable.txt beside it for fully portable config."
+             data-ar="26.54 MB · فك الضغط وشغّل blackwall-launcher.exe فوراً بدون أي تثبيت. ضع ملفاً فارغاً باسم blackwall-portable.txt لحفظ إعداداتك بجانبه.">
+            26.54 MB · Extract anywhere and double-click blackwall-launcher.exe immediately. Add an empty blackwall-portable.txt beside it for fully portable config.
           </p>
-          <a class="btn" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/blackwall-win64.zip"
-             data-en="Download blackwall-win64.zip" data-ar="تنزيل blackwall-win64.zip">Download blackwall-win64.zip</a>
+          <div>
+            <a class="btn" href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/download/v1.4.2/blackwall-win64.zip"
+               data-en="Download blackwall-win64.zip" data-ar="تنزيل blackwall-win64.zip">Download blackwall-win64.zip</a>
+          </div>
         </div>
       </div>
 
       <div class="code-box">
         <button id="copy-sha" class="copy-btn" type="button">Copy</button>
-        <pre id="sha-text"># PowerShell SHA-256 verification (v1.4.2)
+        <pre id="sha-text"># PowerShell SHA-256 verification (Black Wall v1.4.2)
 Get-FileHash -Algorithm SHA256 .\BlackWall-Setup.exe, .\blackwall-win64.zip
 
-# Official SHA256SUMS.txt (v1.4.2)
+# Official SHA256SUMS.txt (v1.4.2 · Build 9a3d0dc225ba-20261229134500)
 d3cc22e43f82117ee6dc0c5129527537086f120899e36de4460b0174e6cfc413  blackwall-win64.zip
 7ab918dfe4de0cfa6048fafa68eccfe7e9e8cc56a6b8cbcf18b5fd5e4e529ad0  BlackWall-Setup.exe</pre>
+      </div>
+    </section>
+
+    <!-- SECTION 6: FAQ -->
+    <section id="faq" class="block">
+      <div class="sec-head">
+        <h2 data-en="Frequently Asked Questions" data-ar="الأسئلة الشائعة">Frequently Asked Questions</h2>
+      </div>
+      <div class="faq-list">
+        <details class="faq" open>
+          <summary data-en="Can I use Black Wall without installing anything on Windows?" data-ar="هل أستطيع تشغيل Black Wall بدون تثبيت على ويندوز؟">Can I use Black Wall without installing anything on Windows?</summary>
+          <p data-en="Yes! Download blackwall-win64.zip, extract it to any writable folder outside your game directory, and run blackwall-launcher.exe directly."
+             data-ar="نعم! حمّل ملف blackwall-win64.zip، فك ضغطه في أي مجلد خارج مجلد اللعبة، وشغّل blackwall-launcher.exe مباشرة.">
+            Yes! Download blackwall-win64.zip, extract it to any writable folder outside your game directory, and run blackwall-launcher.exe directly.
+          </p>
+        </details>
+        <details class="faq">
+          <summary data-en="Does the Offline AI Assistant slow down my game or use cloud APIs?" data-ar="هل يستهلك المساعد الذكي الأوفلاين أداء اللعبة أو يرسل بيانات للإنترنت؟">Does the Offline AI Assistant slow down my game or use cloud APIs?</summary>
+          <p data-en="No. The deterministic Expert Engine uses virtually zero RAM and zero cloud calls. If you opt in to the local Qwen3 model, Black Wall automatically unloads it from RAM before gameplay starts."
+             data-ar="لا أبداً. المحرك الخبير الحتمي يعمل محلياً باستهلاك شبه معدوم وصفر اتصالات سحابية، وإذا نزّلت نموذج Qwen3 الاختياري يُفرَّغ تلقائياً من الرام قبل بدء اللعب.">
+            No. The deterministic Expert Engine uses virtually zero RAM and zero cloud calls. If you opt in to the local Qwen3 model, Black Wall automatically unloads it from RAM before gameplay starts.
+          </p>
+        </details>
+        <details class="faq">
+          <summary data-en="Will my existing mods or Kerosene settings get overwritten?" data-ar="هل ستضيع موداتي الحالية أو إعدادات Kerosene وVISE عند التحديث؟">Will my existing mods or Kerosene settings get overwritten?</summary>
+          <p data-en="No. Black Wall automatically preserves user config files (vise.ini, ViceHook.ini, Kerosene/settings.ini, pandamart.ini, *.toml) and stores a transactional rollback backup before every catalog install."
+             data-ar="لا. يحافظ Black Wall تلقائياً على ملفات إعداداتك (مثل Kerosene/settings.ini وvise.ini وpandamart.ini) ويأخذ نسخة استعادة Rollback قبل أي تثبيت.">
+            No. Black Wall automatically preserves user config files (vise.ini, ViceHook.ini, Kerosene/settings.ini, pandamart.ini, *.toml) and stores a transactional rollback backup before every catalog install.
+          </p>
+        </details>
+        <details class="faq">
+          <summary data-en="Is Black Wall free and open source?" data-ar="هل Black Wall مجاني ومفتوح المصدر؟">Is Black Wall free and open source?</summary>
+          <p data-en="Yes — 100% free and open source under GNU GPL-3.0-or-later. You can inspect every line of source code and verify every binary against SHA256SUMS.txt on GitHub."
+             data-ar="نعم — مجاني 100% ومفتوح المصدر تحت رخصة GNU GPL-3.0 ويمكنك مراجعة الكود والتحقق من بصمات الإصدار مباشرة على GitHub.">
+            Yes — 100% free and open source under GNU GPL-3.0-or-later. You can inspect every line of source code and verify every binary against SHA256SUMS.txt on GitHub.
+          </p>
+        </details>
       </div>
     </section>
   </main>
@@ -504,37 +498,17 @@ d3cc22e43f82117ee6dc0c5129527537086f120899e36de4460b0174e6cfc413  blackwall-win6
     <div class="container">
       <div class="footer-links">
         <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher" target="_blank" rel="noopener">GitHub Repository</a>
-        <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest" target="_blank" rel="noopener">Latest Release (v1.4.2)</a>
         <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/discussions" target="_blank" rel="noopener">Discussions</a>
         <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
         <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
         <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0 License</a>
+        <a href="https://github.com/o0sayed0o-code" target="_blank" rel="noopener">o0sayed0o-code Profile</a>
       </div>
-      <p>Black Wall Launcher · Open-Source Software under GNU GPL-3.0-or-later · Maintained by <a href="https://github.com/o0sayed0o-code" target="_blank" rel="noopener" style="color: var(--fg-muted);">o0sayed0o-code</a> · Ships zero game files, zero mods, and zero telemetry.</p>
+      <p>Black Wall Launcher · Free &amp; Open-Source Software (GNU GPL-3.0-or-later) · Ships zero copyrighted game files, zero pre-bundled mods, and zero telemetry.</p>
     </div>
   </footer>
 
-  <script>
-    const langBtn = document.getElementById('lang-toggle');
-    let lang = 'en';
-    langBtn.addEventListener('click', () => {
-      lang = lang === 'en' ? 'ar' : 'en';
-      document.documentElement.lang = lang;
-      document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-      langBtn.textContent = lang === 'ar' ? 'English' : 'العربية';
-      for (const el of document.querySelectorAll('[data-en][data-ar]')) {
-        el.textContent = el.dataset[lang];
-      }
-    });
-
-    const copyBtn = document.getElementById('copy-sha');
-    copyBtn.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(document.getElementById('sha-text').textContent);
-        copyBtn.textContent = 'Copied!';
-        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1600);
-      } catch {}
-    });
-  </script>
+  <script src="app.js" defer></script>
 </body>
 </html>
