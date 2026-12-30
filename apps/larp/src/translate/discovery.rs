@@ -3,16 +3,261 @@
 //! ones in the preparation order regardless of their offsets.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 use larp_game::sgd5;
 use larp_shader::Container;
 use memchr::memmem;
 
 use super::MAX_FILE;
+
+const INDEX_FILE: &str = "scan-index-v1.bin";
+const INDEX_MAGIC: &[u8; 8] = b"BWIDX1\0\0";
+const MAX_INDEX_BYTES: usize = 32 << 20;
+const MAX_INDEX_ENTRIES: usize = 200_000;
+const MAX_SPANS_PER_FILE: usize = 500_000;
+
+/// Cached container byte ranges for a scanned archive file (> 1 MiB).
+/// Keyed by `(len, mtime_secs, mtime_nanos)` so any modified archive is
+/// automatically rescanned while unchanged archives skip sequential scanning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct IndexedFile {
+    pub(super) len: u64,
+    pub(super) mtime_secs: i64,
+    pub(super) mtime_nanos: u32,
+    pub(super) archive: bool,
+    pub(super) packed: Vec<Range<usize>>,
+    pub(super) raw: Vec<Range<usize>>,
+}
+
+impl IndexedFile {
+    pub(super) fn matches(&self, len: u64, mtime_secs: i64, mtime_nanos: u32) -> bool {
+        self.len == len && self.mtime_secs == mtime_secs && self.mtime_nanos == mtime_nanos
+    }
+
+    pub(super) fn is_empty_of_shaders(&self) -> bool {
+        (!self.archive || self.packed.is_empty()) && self.raw.is_empty()
+    }
+}
+
+/// Persistent, BLAKE3-verified local file-scan index stored inside `cache_dir`.
+/// Speeds up repeat `prepare-shaders` runs from tens of seconds of sequential
+/// multi-GB archive scanning down to < 2 seconds without touching shaders or
+/// cache keys.
+#[derive(Default)]
+pub(super) struct ScanIndex {
+    entries: HashMap<String, IndexedFile>,
+    dirty: bool,
+}
+
+impl ScanIndex {
+    pub(super) fn load(cache_dir: &Path) -> Self {
+        let path = cache_dir.join(INDEX_FILE);
+        let Ok(bytes) = std::fs::read(&path) else {
+            return Self::default();
+        };
+        Self::decode(&bytes).unwrap_or_default()
+    }
+
+    pub(super) fn get(&self, path: &Path) -> Option<&IndexedFile> {
+        self.entries.get(&index_key(path))
+    }
+
+    pub(super) fn insert(&mut self, path: &Path, entry: IndexedFile) {
+        let key = index_key(path);
+        if self.entries.get(&key) != Some(&entry) {
+            self.entries.insert(key, entry);
+            self.dirty = true;
+        }
+    }
+
+    pub(super) fn save(&self, cache_dir: &Path) {
+        if !self.dirty {
+            return;
+        }
+        let encoded = self.encode();
+        if encoded.len() > MAX_INDEX_BYTES {
+            return;
+        }
+        let _ = std::fs::create_dir_all(cache_dir);
+        let dest = cache_dir.join(INDEX_FILE);
+        let tmp = cache_dir.join(format!("{INDEX_FILE}.{}.tmp", std::process::id()));
+        let write_ok = (|| -> io::Result<()> {
+            let mut f = File::create(&tmp)?;
+            f.write_all(&encoded)?;
+            f.flush()?;
+            Ok(())
+        })();
+        if write_ok.is_ok() {
+            if std::fs::rename(&tmp, &dest).is_err() {
+                let _ = std::fs::remove_file(&dest);
+                let _ = std::fs::rename(&tmp, &dest);
+            }
+        } else {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(4096);
+        buf.extend_from_slice(INDEX_MAGIC);
+        let mut keys: Vec<&String> = self.entries.keys().collect();
+        keys.sort_unstable();
+        buf.extend_from_slice(&(keys.len() as u32).to_le_bytes());
+        for key in keys {
+            let entry = &self.entries[key];
+            let kb = key.as_bytes();
+            buf.extend_from_slice(&(kb.len() as u32).to_le_bytes());
+            buf.extend_from_slice(kb);
+            buf.extend_from_slice(&entry.len.to_le_bytes());
+            buf.extend_from_slice(&entry.mtime_secs.to_le_bytes());
+            buf.extend_from_slice(&entry.mtime_nanos.to_le_bytes());
+            buf.push(u8::from(entry.archive));
+            write_ranges(&mut buf, &entry.packed);
+            write_ranges(&mut buf, &entry.raw);
+        }
+        let digest = blake3::hash(&buf);
+        buf.extend_from_slice(digest.as_bytes());
+        buf
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < INDEX_MAGIC.len() + 4 + 32 || bytes.len() > MAX_INDEX_BYTES {
+            return None;
+        }
+        let (body, trailer) = bytes.split_at(bytes.len() - 32);
+        if &body[..INDEX_MAGIC.len()] != INDEX_MAGIC {
+            return None;
+        }
+        if blake3::hash(body).as_bytes() != trailer {
+            return None;
+        }
+        let mut cur = &body[INDEX_MAGIC.len()..];
+        let count = read_u32(&mut cur)? as usize;
+        if count > MAX_INDEX_ENTRIES {
+            return None;
+        }
+        let mut entries = HashMap::with_capacity(count.min(4096));
+        for _ in 0..count {
+            let klen = read_u32(&mut cur)? as usize;
+            if klen > cur.len() || klen > 32_768 {
+                return None;
+            }
+            let (kb, rest) = cur.split_at(klen);
+            cur = rest;
+            let key = std::str::from_utf8(kb).ok()?.to_owned();
+            let len = read_u64(&mut cur)?;
+            let mtime_secs = read_i64(&mut cur)?;
+            let mtime_nanos = read_u32(&mut cur)?;
+            if cur.is_empty() {
+                return None;
+            }
+            let archive = cur[0] != 0;
+            cur = &cur[1..];
+            let packed = read_ranges(&mut cur)?;
+            let raw = read_ranges(&mut cur)?;
+            entries.insert(
+                key,
+                IndexedFile {
+                    len,
+                    mtime_secs,
+                    mtime_nanos,
+                    archive,
+                    packed,
+                    raw,
+                },
+            );
+        }
+        if !cur.is_empty() {
+            return None;
+        }
+        Some(Self { entries, dirty: false })
+    }
+}
+
+fn index_key(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        raw.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        raw.into_owned()
+    }
+}
+
+fn file_stamp(meta: &std::fs::Metadata) -> (u64, i64, u32) {
+    let len = meta.len();
+    let (secs, nanos) = match meta.modified() {
+        Ok(t) => match t.duration_since(UNIX_EPOCH) {
+            Ok(d) => (d.as_secs() as i64, d.subsec_nanos()),
+            Err(e) => {
+                let d = e.duration();
+                (-(d.as_secs() as i64), d.subsec_nanos())
+            }
+        },
+        Err(_) => (0, 0),
+    };
+    (len, secs, nanos)
+}
+
+fn write_ranges(buf: &mut Vec<u8>, ranges: &[Range<usize>]) {
+    buf.extend_from_slice(&(ranges.len() as u32).to_le_bytes());
+    for r in ranges {
+        buf.extend_from_slice(&(r.start as u64).to_le_bytes());
+        buf.extend_from_slice(&(r.end as u64).to_le_bytes());
+    }
+}
+
+fn read_ranges(cur: &mut &[u8]) -> Option<Vec<Range<usize>>> {
+    let count = read_u32(cur)? as usize;
+    if count > MAX_SPANS_PER_FILE {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count.min(4096));
+    for _ in 0..count {
+        let start = usize::try_from(read_u64(cur)?).ok()?;
+        let end = usize::try_from(read_u64(cur)?).ok()?;
+        if end < start {
+            return None;
+        }
+        out.push(start..end);
+    }
+    Some(out)
+}
+
+fn read_u32(cur: &mut &[u8]) -> Option<u32> {
+    if cur.len() < 4 {
+        return None;
+    }
+    let (head, rest) = cur.split_at(4);
+    *cur = rest;
+    Some(u32::from_le_bytes(head.try_into().ok()?))
+}
+
+fn read_u64(cur: &mut &[u8]) -> Option<u64> {
+    if cur.len() < 8 {
+        return None;
+    }
+    let (head, rest) = cur.split_at(8);
+    *cur = rest;
+    Some(u64::from_le_bytes(head.try_into().ok()?))
+}
+
+fn read_i64(cur: &mut &[u8]) -> Option<i64> {
+    if cur.len() < 8 {
+        return None;
+    }
+    let (head, rest) = cur.split_at(8);
+    *cur = rest;
+    Some(i64::from_le_bytes(head.try_into().ok()?))
+}
 
 const BLOCK: usize = 1 << 20;
 // Match larp-shader/src/dxbc.rs. Reject impossible tables before a large
@@ -58,6 +303,7 @@ fn visit_slice(data: &[u8], packed: bool, emit: &mut impl FnMut(Cow<'_, [u8]>) -
 }
 
 /// Stop reading candidates as soon as the downstream queue declines a record.
+#[cfg(test)]
 pub(super) fn visit(path: &Path, mut emit: impl FnMut(Cow<'_, [u8]>) -> bool) -> io::Result<()> {
     let mut file = File::open(path)?;
     let len = file.metadata()?.len();
@@ -78,11 +324,109 @@ pub(super) fn visit(path: &Path, mut emit: impl FnMut(Cow<'_, [u8]>) -> bool) ->
     scan(&mut file, len, emit)
 }
 
+/// Checks if a file is large enough to benefit from indexing and whether the
+/// cached metadata matches. Returns `true` when the file needs header scanning.
+pub(super) fn needs_index_scan(path: &Path, cached: Option<&IndexedFile>) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let (len, secs, nanos) = file_stamp(&meta);
+    if len <= BLOCK as u64 || len > MAX_FILE {
+        return false;
+    }
+    !cached.is_some_and(|c| c.matches(len, secs, nanos))
+}
+
+/// Parallel-safe header-only scanner for a large file (> 1 MiB) returning only
+/// compact byte spans (zero shader bodies retained in memory).
+pub(super) fn scan_file_for_index(path: &Path) -> io::Result<Option<IndexedFile>> {
+    let mut file = File::open(path)?;
+    let meta = file.metadata()?;
+    let (len, mtime_secs, mtime_nanos) = file_stamp(&meta);
+    if len <= BLOCK as u64 || len > MAX_FILE {
+        return Ok(None);
+    }
+    let (actual_len, archive, packed, raw) = discover_spans(&mut file, len as usize)?;
+    Ok(Some(IndexedFile {
+        len: actual_len as u64,
+        mtime_secs,
+        mtime_nanos,
+        archive,
+        packed,
+        raw,
+    }))
+}
+
+/// Visits shader containers using a cached [`IndexedFile`] when `(len, mtime)`
+/// match, skipping sequential multi-GB scanning completely on unchanged files.
+/// Returns `Ok((hit, Some(new_entry)))` when a large file was freshly scanned.
+pub(super) fn visit_indexed(
+    path: &Path,
+    cached: Option<&IndexedFile>,
+    mut emit: impl FnMut(Cow<'_, [u8]>) -> bool,
+) -> io::Result<(bool, Option<IndexedFile>)> {
+    let mut file = File::open(path)?;
+    let meta = file.metadata()?;
+    let (len, mtime_secs, mtime_nanos) = file_stamp(&meta);
+    if len > MAX_FILE {
+        return Ok((false, None));
+    }
+    let len_usize = len as usize;
+    if len_usize <= BLOCK {
+        let mut data = Vec::new();
+        reserve(&mut data, len_usize)?;
+        file.take(len).read_to_end(&mut data)?;
+        if sgd5::is_sgd5(&data) && !visit_slice(&data, true, &mut emit) {
+            return Ok((false, None));
+        }
+        visit_slice(&data, false, &mut emit);
+        return Ok((false, None));
+    }
+    if let Some(entry) = cached
+        && entry.matches(len, mtime_secs, mtime_nanos)
+    {
+        if entry.is_empty_of_shaders() {
+            return Ok((true, None));
+        }
+        emit_spans(
+            &mut file,
+            len_usize,
+            entry.archive,
+            &entry.packed,
+            &entry.raw,
+            emit,
+        )?;
+        return Ok((true, None));
+    }
+    let (actual_len, archive, packed, raw) = discover_spans(&mut file, len_usize)?;
+    emit_spans(&mut file, actual_len, archive, &packed, &raw, emit)?;
+    Ok((
+        false,
+        Some(IndexedFile {
+            len: actual_len as u64,
+            mtime_secs,
+            mtime_nanos,
+            archive,
+            packed,
+            raw,
+        }),
+    ))
+}
+
+#[cfg(test)]
 fn scan(
     input: &mut (impl Read + Seek),
-    mut len: usize,
-    mut emit: impl FnMut(Cow<'_, [u8]>) -> bool,
+    len: usize,
+    emit: impl FnMut(Cow<'_, [u8]>) -> bool,
 ) -> io::Result<()> {
+    let (actual_len, archive, packed, raw) = discover_spans(input, len)?;
+    emit_spans(input, actual_len, archive, &packed, &raw, emit)
+}
+
+fn discover_spans(
+    input: &mut (impl Read + Seek),
+    mut len: usize,
+) -> io::Result<(usize, bool, Vec<Range<usize>>, Vec<Range<usize>>)> {
     let mut raw = Vec::new();
     let mut packed = Vec::new();
     let mut archive = false;
@@ -131,8 +475,19 @@ fn scan(
         }
         start = until;
     }
+    Ok((len, archive, packed, raw))
+}
 
-    for (spans, is_packed) in [(&packed, true), (&raw, false)] {
+fn emit_spans(
+    input: &mut (impl Read + Seek),
+    mut len: usize,
+    archive: bool,
+    packed: &[Range<usize>],
+    raw: &[Range<usize>],
+    mut emit: impl FnMut(Cow<'_, [u8]>) -> bool,
+) -> io::Result<()> {
+    let mut buf = Vec::new();
+    for (spans, is_packed) in [(packed, true), (raw, false)] {
         if is_packed && !archive {
             continue;
         }
@@ -161,7 +516,8 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn scan(
+    #[cfg(test)]
+fn scan(
         input: &mut (impl Read + Seek),
         len: usize,
         mut emit: impl FnMut(Cow<'_, [u8]>),
@@ -356,5 +712,76 @@ mod tests {
         })
         .unwrap();
         assert_eq!(second, first);
+    }
+
+    #[test]
+    fn scan_index_roundtrips_matches_exact_visit_and_detects_corruption() -> io::Result<()> {
+        let nonce = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("bw-scanidx-{}-{nonce}", std::process::id()));
+        std::fs::create_dir_all(&dir)?;
+        let archive_path = dir.join("chunk.rpf");
+        let empty_path = dir.join("audio.rpf");
+
+        let mut data = vec![0u8; 2 * BLOCK + 128];
+        data[..32].copy_from_slice(&raw(1, 32));
+        let p_at = BLOCK + 16;
+        data[p_at..p_at + PACKED.len()].copy_from_slice(PACKED);
+        data[2 * BLOCK..2 * BLOCK + 32].copy_from_slice(&raw(2, 32));
+        data[2 * BLOCK + 64..2 * BLOCK + 68].copy_from_slice(b"SGD5");
+        std::fs::write(&archive_path, &data)?;
+        std::fs::write(&empty_path, vec![0u8; BLOCK + 64])?;
+
+        // Baseline direct visit
+        let mut expected = Vec::new();
+        visit(&archive_path, |b| {
+            expected.push(b.into_owned());
+            true
+        })?;
+        assert_eq!(expected.len(), 3);
+
+        // First indexed pass (miss -> records entry)
+        let mut idx = ScanIndex::default();
+        let mut first_out = Vec::new();
+        let (hit1, entry1) = visit_indexed(&archive_path, idx.get(&archive_path), |b| {
+            first_out.push(b.into_owned());
+            true
+        })?;
+        assert!(!hit1);
+        assert_eq!(first_out, expected);
+        idx.insert(&archive_path, entry1.unwrap());
+
+        let (hit_empty1, empty_entry) = visit_indexed(&empty_path, idx.get(&empty_path), |_| true)?;
+        assert!(!hit_empty1);
+        assert!(empty_entry.as_ref().unwrap().is_empty_of_shaders());
+        idx.insert(&empty_path, empty_entry.unwrap());
+
+        idx.save(&dir);
+
+        // Reload and verify cache hits produce 100% identical containers
+        let loaded = ScanIndex::load(&dir);
+        let mut second_out = Vec::new();
+        let (hit2, entry2) = visit_indexed(&archive_path, loaded.get(&archive_path), |b| {
+            second_out.push(b.into_owned());
+            true
+        })?;
+        assert!(hit2);
+        assert!(entry2.is_none());
+        assert_eq!(second_out, expected);
+
+        let (hit_empty2, _) = visit_indexed(&empty_path, loaded.get(&empty_path), |_| {
+            panic!("empty archive should skip reads on index hit")
+        })?;
+        assert!(hit_empty2);
+
+        // Corrupting one byte of the index file safely falls back to empty
+        let idx_file = dir.join(INDEX_FILE);
+        let mut raw_idx = std::fs::read(&idx_file)?;
+        raw_idx[10] ^= 0xFF;
+        std::fs::write(&idx_file, &raw_idx)?;
+        let broken = ScanIndex::load(&dir);
+        assert!(broken.get(&archive_path).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

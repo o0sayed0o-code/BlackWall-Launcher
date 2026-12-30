@@ -18,6 +18,7 @@ use crate::config::Config;
 
 pub mod catalog;
 mod catalog_data;
+pub mod hotkeys;
 pub mod updates;
 
 #[derive(Debug, Serialize)]

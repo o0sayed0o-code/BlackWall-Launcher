@@ -85,6 +85,13 @@ export interface LaunchOptions {
   vramRefusalPark: boolean
   xeMfg: boolean
   prepareRamGuard: boolean
+  preloadNoDepthMode?: 'auto' | 'drawn'
+  backgroundPreWarm?: boolean
+  backgroundCleaner?: boolean
+  backgroundCleanerMode?: 'confirm' | 'auto'
+  backgroundCleanerGuard?: boolean
+  backgroundCleanerRestore?: boolean
+  backgroundCleanerExclusions?: string[]
   /** 'last', 'primary' or the id of a display. */
   gameDisplay: string
   gameDisplayName: string
@@ -140,6 +147,7 @@ export interface Config {
   profiles: Record<string, { launch: LaunchOptions; settings: Values }>
   theme: Theme
   language: Language
+  seenReleaseNotesVersion?: string
   assistant?: AssistantSettings
 }
 

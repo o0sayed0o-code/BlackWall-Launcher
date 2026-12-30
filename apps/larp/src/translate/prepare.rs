@@ -712,7 +712,47 @@ fn scan_with_interval(
     let mut hashing = Duration::ZERO;
     let mut seen = HashSet::new();
     let mut last = Instant::now();
-    for (i, entry) in super::input_files(paths, cache).enumerate() {
+    let mut index = cache.map(super::discovery::ScanIndex::load);
+    let entries: Vec<_> = super::input_files(paths, cache).collect();
+
+    // Parallel header-only pre-scan for large (> 1 MiB) unindexed archives.
+    // Bounded to at most 4 I/O threads so SSD throughput scales cleanly while
+    // RAM stays tiny (only compact byte ranges are returned, never file bodies).
+    if let Some(idx) = index.as_mut() {
+        let missing: Vec<PathBuf> = entries
+            .iter()
+            .filter(|e| super::discovery::needs_index_scan(e.path(), idx.get(e.path())))
+            .map(|e| e.path().to_path_buf())
+            .collect();
+        if missing.len() > 1 {
+            let io_threads = std::thread::available_parallelism()
+                .map_or(2, |n| n.get().clamp(2, 4))
+                .min(missing.len());
+            let cursor = std::sync::atomic::AtomicUsize::new(0);
+            let scanned: Mutex<Vec<(PathBuf, super::discovery::IndexedFile)>> =
+                Mutex::new(Vec::new());
+            std::thread::scope(|scope| {
+                for _ in 0..io_threads {
+                    scope.spawn(|| {
+                        loop {
+                            let i = cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(path) = missing.get(i) else { break };
+                            if let Ok(Some(entry)) = super::discovery::scan_file_for_index(path) {
+                                lock(&scanned).push((path.clone(), entry));
+                            }
+                        }
+                    });
+                }
+            });
+            for (path, entry) in scanned.into_inner().unwrap() {
+                idx.insert(&path, entry);
+            }
+        }
+    }
+
+    let mut index_hits = 0usize;
+    let mut index_misses = 0usize;
+    for (i, entry) in entries.iter().enumerate() {
         let files = i + 1;
         let mut tick = |unique| {
             if last.elapsed() >= report_interval {
@@ -723,7 +763,8 @@ fn scan_with_interval(
         // Keep skipping unreadable files. A stopped worker queue, however,
         // must interrupt this file and propagate its original error.
         let mut submitted = Ok(());
-        let read = super::discovery::visit(entry.path(), |bytes| {
+        let cached = index.as_ref().and_then(|idx| idx.get(entry.path()));
+        let read = super::discovery::visit_indexed(entry.path(), cached, |bytes| {
             let before = Instant::now();
             let hash = blake3::hash(&bytes);
             let fresh = seen.insert(hash);
@@ -740,8 +781,26 @@ fn scan_with_interval(
             true
         });
         submitted?;
-        check_read(entry.path(), read)?;
+        match read {
+            Ok((hit, new_entry)) => {
+                if hit {
+                    index_hits += 1;
+                } else if let Some(new_entry) = new_entry {
+                    index_misses += 1;
+                    if let Some(idx) = index.as_mut() {
+                        idx.insert(entry.path(), new_entry);
+                    }
+                }
+            }
+            Err(err) => check_read(entry.path(), Err(err))?,
+        }
         tick(seen.len());
+    }
+    if let (Some(cache_dir), Some(idx)) = (cache, index.as_ref()) {
+        idx.save(cache_dir);
+        if index_hits > 0 || index_misses > 0 {
+            tracing::debug!(index_hits, index_misses, "shader preparation: scan index");
+        }
     }
     Ok((seen.len(), hashing))
 }

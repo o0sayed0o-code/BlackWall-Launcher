@@ -2,6 +2,7 @@ import { state } from '../state'
 import type { AssistantGoal } from '../types'
 import { esc } from '../ui'
 import { renderNewBadge } from '../v14-stability-rows'
+import { v15State } from '../v15-boost'
 import { aiEsc, aiStr, formatSecs, isAr, riskText } from './copy'
 import { renderDiffChecklist, renderSessionMetricsStrip, renderVramBar } from './recommend'
 import { aiStore, ensureAssistantConfig, type AssistantTab } from './store'
@@ -93,8 +94,60 @@ function renderOptimizeTab(): string {
         </div>` : ''}
     </div>` : ''
 
+  const launch = state.config?.launch
+  const scan = v15State.lastScan
+  const ram = scan?.ram
+  const cleanerOn = Boolean(launch?.backgroundCleaner)
+  const cleanerMode = launch?.backgroundCleanerMode ?? 'confirm'
+  const prepMode = launch?.prepareMode ?? 'balanced'
+  const preWarmOn = Boolean(launch?.backgroundPreWarm)
+  const defenderOk = v15State.defenderExcluded
+
+  const boostCard = `
+    <div class="bw-ai-card bw-ai-boost-card">
+      <div class="bw-ai-card-head">
+        <h4 class="bw-ai-card-title">⚡ ${esc(ar ? 'تسريع الشيدرز وتنظيف الخلفية' : 'Shader Speedup & Background Boost')}${renderNewBadge()}</h4>
+        ${ram ? `<span class="bw-ai-pill ${ram.lowHeadroom ? 'warn' : 'ok'}" dir="ltr">${ram.availPhysMb} MB ${esc(ar ? 'حر' : 'free')}</span>` : ''}
+      </div>
+      ${scan && scan.apps.length > 0 ? `
+        <p class="bw-ai-diff-reason">${esc(ar
+          ? `تم رصد ${scan.apps.length} تطبيق(ات) خلفية تستهلك ~${scan.totalRecoverableMb} MB RAM. يُنصح بتفعيل المنظّف على الأجهزة ذات 16 GB أو أقل لمنع تباطؤ بابينق الشيدرز والتجمّد.`
+          : `Detected ${scan.apps.length} heavy background app(s) using ~${scan.totalRecoverableMb} MB RAM. Enabling Game Boost is recommended on ≤ 16 GB devices to prevent shader throttling & stutters.`)}</p>` : ''}
+      <div class="bw-ai-boost-rows">
+        <div class="bw-ai-card-head">
+          <span class="bw-ai-boost-lbl">${esc(ar ? 'منظّف تطبيقات الخلفية قبل اللعب' : 'Background App Cleaner before Play')}</span>
+          ${renderSwitchInline('data-ai-v15-bool="backgroundCleaner"', cleanerOn, 'Background App Cleaner')}
+        </div>
+        ${cleanerOn ? `
+          <div class="bw-ai-card-head">
+            <span class="bw-ai-boost-lbl">${esc(ar ? 'أسلوب التنظيف' : 'Cleaner Mode')}</span>
+            <select class="select-native bw-ai-mini-sel" data-ai-v15-select="backgroundCleanerMode">
+              <option value="confirm"${cleanerMode === 'confirm' ? ' selected' : ''}>${esc(ar ? 'تأكيد سريع' : 'Confirm Popup')}</option>
+              <option value="auto"${cleanerMode === 'auto' ? ' selected' : ''}>${esc(ar ? 'تلقائي صامت' : 'Silent Auto')}</option>
+            </select>
+          </div>` : ''}
+        <div class="bw-ai-card-head">
+          <span class="bw-ai-boost-lbl">${esc(ar ? 'وضع تحضير الشيدرز (Prepare)' : 'Prepare Shaders Mode')}</span>
+          <select class="select-native bw-ai-mini-sel" data-ai-v15-select="prepareMode">
+            <option value="balanced"${prepMode === 'balanced' ? ' selected' : ''}>${esc(ar ? 'متوازن Balanced (موصى به)' : 'Balanced (Recommended)')}</option>
+            <option value="fast"${prepMode === 'fast' ? ' selected' : ''}>${esc(ar ? 'سريع Fast' : 'Fast')}</option>
+            <option value="full"${prepMode === 'full' ? ' selected' : ''}>${esc(ar ? 'كامل Full' : 'Full')}</option>
+          </select>
+        </div>
+        <div class="bw-ai-card-head">
+          <span class="bw-ai-boost-lbl">${esc(ar ? 'التسخين الخلفي الصامت للشيدرز' : 'Silent Background Pre-Warm')}</span>
+          ${renderSwitchInline('data-ai-v15-bool="backgroundPreWarm"', preWarmOn, 'Silent Background Pre-Warm')}
+        </div>
+      </div>
+      <div class="bw-ai-actions-row">
+        <button type="button" class="btn sm primary" data-ai-action="v15-clean-now">🧹 ${esc(ar ? 'فحص وتنظيف الآن' : 'Scan & Clean Now')}</button>
+        ${defenderOk === false ? `<button type="button" class="btn sm" data-ai-action="v15-open-defender">🛡 ${esc(ar ? 'استثناء Defender للكاش' : 'Exclude Cache in Defender')}</button>` : ''}
+      </div>
+    </div>`
+
   return `
     ${deviceCard}
+    ${boostCard}
     <div class="bw-ai-card">
       <h4 class="bw-ai-card-title">${aiEsc('chooseGoal')}</h4>
       <div class="bw-ai-goals" role="group">
@@ -194,7 +247,9 @@ function renderChatTab(): string {
     [aiStr('quickPrompt3'), false],
     [aiStr('quickPrompt4'), false],
     [aiStr('quickPrompt5'), false],
-    [aiStr('quickPrompt6'), true],
+    [aiStr('quickPrompt6'), false],
+    [aiStr('quickPrompt7'), true],
+    [aiStr('quickPrompt8'), true],
   ]
 
   const feedHtml = aiStore.messages.length === 0

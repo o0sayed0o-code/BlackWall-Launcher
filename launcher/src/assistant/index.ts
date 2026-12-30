@@ -28,6 +28,7 @@ import { applyFabPosition, renderFab, wireFabDragging } from './fab'
 import { renderAssistantDrawer } from './panel'
 import { renderRecommendModal } from './recommend'
 import { aiStore, ensureAssistantConfig, type AssistantTab } from './store'
+import { refreshV15Telemetry, runManualCleanerModal, type V15LaunchKey, updateV15LaunchOption } from '../v15-boost'
 
 let rootEl: HTMLDivElement | null = null
 let mounted = false
@@ -77,6 +78,7 @@ export async function refreshOverview(autoAnalyze = false): Promise<void> {
   try {
     const ov = await fetchAssistantOverview(state.config)
     aiStore.overview = ov
+    void refreshV15Telemetry().then(refreshAssistantUi)
     if (!aiStore.proposal) {
       const cfg = ensureAssistantConfig(state.config)
       aiStore.goal = cfg.goalOverridden ? cfg.defaultGoal : ov.profile.recommendedGoal
@@ -487,6 +489,16 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
         aiStore.banner = { text: aiStr('deleteAllConfirm'), kind: 'ok' }
         await refreshOverview(false)
         break
+      case 'v15-clean-now':
+        await runManualCleanerModal()
+        await refreshV15Telemetry()
+        refreshAssistantUi()
+        break
+      case 'v15-open-defender':
+        aiStore.drawerOpen = false
+        refreshAssistantUi()
+        document.getElementById('tab-System')?.click()
+        break
     }
   })
 
@@ -530,6 +542,22 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
       cfg.analysisMode = el.value === 'post_only' ? 'post_only' : 'live_and_post'
       refreshAssistantUi()
       void saveConfig().catch(() => undefined)
+      return
+    }
+    if (el instanceof HTMLInputElement && el.dataset.aiV15Bool) {
+      const key = el.dataset.aiV15Bool as V15LaunchKey
+      void updateV15LaunchOption(key, el.checked, refreshAssistantUi)
+      return
+    }
+    if (el instanceof HTMLSelectElement && el.dataset.aiV15Select) {
+      const key = el.dataset.aiV15Select
+      if (key === 'prepareMode' && state.config?.launch) {
+        state.config.launch.prepareMode = el.value as 'full' | 'balanced' | 'fast'
+        refreshAssistantUi()
+        void saveConfig('Prepare Mode').catch(() => undefined)
+      } else {
+        void updateV15LaunchOption(key as V15LaunchKey, el.value, refreshAssistantUi)
+      }
     }
   })
 

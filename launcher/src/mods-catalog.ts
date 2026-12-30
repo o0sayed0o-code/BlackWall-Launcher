@@ -1,5 +1,6 @@
 import { icons } from './controls'
-import { esc } from './ui'
+import type { ModChange } from './mods'
+import { esc, renderSwitch } from './ui'
 import { isArabicUi, renderNewBadge } from './v14-stability-rows'
 
 export type CatalogSourceHost = 'git_hub' | 'git_hub_semver_tag' | 'gta_hub'
@@ -46,6 +47,9 @@ export interface CatalogItemView {
   missingRequirements: string[]
   activeConflicts: string[]
   canRollback: boolean
+  toggleKind?: 'file' | 'plugin' | 'script' | 'vise' | null
+  toggleTarget?: string | null
+  toggleEnabled?: boolean | null
 }
 
 export interface CatalogView {
@@ -378,7 +382,9 @@ function renderModTile(
   const statusBadge = activeProg
     ? `<span class="cat-pill cat-pill-accent">${activeProg.percent}%</span>`
     : item.installed
-      ? `<span class="cat-pill cat-pill-ok">${esc(ar ? 'مثبّت' : 'Installed')}</span>`
+      ? item.toggleEnabled === false
+        ? `<span class="cat-pill cat-pill-warn">${esc(ar ? 'مثبّت (متوقف)' : 'Installed (Off)')}</span>`
+        : `<span class="cat-pill cat-pill-ok">${esc(ar ? 'مثبّت ومفعّل' : 'Installed · On')}</span>`
       : isManual
         ? `<span class="cat-pill cat-pill-muted">${esc(ar ? 'إصدار رسمي' : 'Releases')}</span>`
         : `<span class="cat-pill cat-pill-muted">${esc(item.latestKnownTag)}</span>`
@@ -476,6 +482,27 @@ export function renderModDetailPanel(
       </button>`
     : ''
 
+  let inlineToggleHtml = ''
+  if (item.installed && item.toggleKind) {
+    let modChange: ModChange | null = null
+    if (item.toggleKind === 'vise') modChange = { kind: 'vise' }
+    else if (item.toggleKind === 'file' && item.toggleTarget) modChange = { kind: 'file', path: item.toggleTarget }
+    else if ((item.toggleKind === 'plugin' || item.toggleKind === 'script') && item.toggleTarget) {
+      modChange = { kind: item.toggleKind, name: item.toggleTarget }
+    }
+    if (modChange) {
+      const enabled = item.toggleEnabled !== false
+      const key = encodeURIComponent(JSON.stringify(modChange))
+      inlineToggleHtml = `<label class="cat-inline-toggle">
+        <span class="cat-inline-toggle-text">
+          <strong>${esc(ar ? 'حالة المود في اللعبة' : 'Mod Active State')}</strong>
+          <small>${esc(enabled ? (ar ? 'مفعّل — يعمل في التشغيل القادم' : 'Enabled — loads on next launch') : (ar ? 'متوقف مؤقتاً' : 'Disabled'))}</small>
+        </span>
+        ${renderSwitch('mod', key, item.name, enabled, busy)}
+      </label>`
+    }
+  }
+
   const reqText = item.requires.length > 0
     ? item.requires.map(r => catalog.items.find(x => x.id === r)?.name ?? r).join(', ')
     : (ar ? 'مستقل (لا يوجد)' : 'None (Standalone)')
@@ -499,6 +526,7 @@ export function renderModDetailPanel(
 
     ${alerts.join('')}
     ${activeProg ? renderProgressBar(activeProg) : ''}
+    ${inlineToggleHtml}
 
     <div class="cat-detail-actions">
       ${primaryBtn}

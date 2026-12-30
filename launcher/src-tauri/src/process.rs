@@ -43,6 +43,7 @@ pub(crate) use plan::export_playtest_plan;
 use plan::*;
 mod preparation;
 use preparation::*;
+pub(crate) mod prewarm;
 mod runner;
 use runner::*;
 mod runtimes;

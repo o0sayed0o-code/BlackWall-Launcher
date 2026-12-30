@@ -96,6 +96,9 @@ pub struct LiveObserver {
     low_mem_32bit: bool,
     pipeline_stalls: u32,
     max_pipeline_stall_ms: u32,
+    startup_workers_throttled: bool,
+    startup_tier1_paused: bool,
+    avail_ram_at_start_mb: Option<u32>,
     heavy_mods: BTreeMap<String, ModSpikeStats>,
 }
 
@@ -137,6 +140,9 @@ impl LiveObserver {
             low_mem_32bit: false,
             pipeline_stalls: 0,
             max_pipeline_stall_ms: 0,
+            startup_workers_throttled: false,
+            startup_tier1_paused: false,
+            avail_ram_at_start_mb: None,
             heavy_mods: BTreeMap::new(),
         }
     }
@@ -196,13 +202,33 @@ impl LiveObserver {
             return;
         }
 
-        // 3. Runtime `pipeline: stall on draw/dispatch`
+        // 3. Runtime `pipeline: stall on draw/dispatch` & v1.5.0 startup RAM throttling signals
         if text.contains("pipeline: stall on draw/dispatch") {
             let ms = parse_u32_field(text, "ms=").unwrap_or(0);
             self.pipeline_stalls = self.pipeline_stalls.saturating_add(1);
             if ms > self.max_pipeline_stall_ms {
                 self.max_pipeline_stall_ms = ms;
             }
+            return;
+        }
+        if text.contains("host pipeline workers: started")
+            && self.avail_ram_at_start_mb.is_none()
+            && let Some(mb) = parse_u32_field(text, "avail_phys_mb=Some(")
+        {
+            self.avail_ram_at_start_mb = Some(mb);
+            return;
+        }
+        if text.contains("low Windows memory headroom, throttling bulk compile")
+            && text.contains("workers=1")
+        {
+            self.startup_workers_throttled = true;
+            return;
+        }
+        if text.contains("graphics preload admission changed")
+            && text.contains("tier=1")
+            && text.contains("paused=true")
+        {
+            self.startup_tier1_paused = true;
             return;
         }
 
@@ -769,6 +795,9 @@ fn compute_metrics(
         ram_pressure_hits: obs.ram_pressure_hits,
         min_free_ram_mb: obs.min_free_ram_mb,
         bottleneck: None,
+        startup_workers_throttled: obs.startup_workers_throttled,
+        startup_tier1_paused: obs.startup_tier1_paused,
+        avail_ram_at_start_mb: obs.avail_ram_at_start_mb,
     }
 }
 
@@ -937,7 +966,36 @@ fn evaluate_findings(
                 value: format!("{min_free} MB"),
                 limit: Some("1024 MB".into()),
             }],
-            related_settings: vec!["texture_detail".into(), "draw_scale".into(), "crowd_density".into(), "traffic_density".into()],
+            related_settings: vec!["backgroundCleaner".into(), "texture_detail".into(), "draw_scale".into(), "crowd_density".into(), "traffic_density".into()],
+            mod_name: None,
+            session_id: Some(session_id.into()),
+        });
+    }
+
+    // 2b) v1.5.0 Startup Pipeline RAM Throttling (`workers=1` or `tier=1 paused` with < 4.5 GB free RAM)
+    if obs.startup_workers_throttled
+        || (obs.startup_tier1_paused && obs.avail_ram_at_start_mb.is_some_and(|mb| mb < 4500))
+    {
+        let start_mb = obs.avail_ram_at_start_mb.unwrap_or(0);
+        out.push(Finding {
+            id: "startup_ram_throttle".into(),
+            severity: Severity::Warn,
+            confidence: 0.95,
+            title_en: format!("Startup Pipeline Throttled by Low Free RAM ({start_mb} MB Free)"),
+            title_ar: format!("تباطؤ تجهيز الشيدرز عند البدء بسبب نقص الرام الحر ({start_mb} MB متاح)"),
+            detail_en: format!(
+                "Free RAM at launch ({start_mb} MB) dropped below 4,500 MB, forcing startup pipeline workers to throttle and pausing Tier-1 graphics preload. Enable Background App Cleaner right in this Assistant window to free RAM before Play."
+            ),
+            detail_ar: format!(
+                "الرام الحر عند تشغيل اللعبة ({start_mb} MB) كان أقل من 4,500 MB، فاضطر المحرك لخفض عمال الشيدرز وإيقاف التحميل المسبق. فعّل «منظّف تطبيقات الخلفية» مباشرة من نافذة المساعد لتسريع الإقلاع وتقليل التقطيع."
+            ),
+            evidence: vec![EvidenceItem {
+                timestamp: ts,
+                metric: "ram.avail_at_start_mb".into(),
+                value: format!("{start_mb} MB"),
+                limit: Some("4500 MB".into()),
+            }],
+            related_settings: vec!["backgroundCleaner".into(), "backgroundCleanerMode".into(), "preloadNoDepthMode".into(), "prepareMode".into()],
             mod_name: None,
             session_id: Some(session_id.into()),
         });

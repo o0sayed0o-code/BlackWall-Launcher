@@ -166,6 +166,10 @@ pub struct CatalogItemView {
     pub missing_requirements: Vec<String>,
     pub active_conflicts: Vec<String>,
     pub can_rollback: bool,
+    /// Direct toggle metadata when this catalog mod is installed (`"file" | "plugin" | "script" | "vise"`).
+    pub toggle_kind: Option<String>,
+    pub toggle_target: Option<String>,
+    pub toggle_enabled: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -315,6 +319,8 @@ pub fn list_catalog(base: &Path, config: &Config) -> CatalogView {
                 .filter(|&&c| installed_ids.contains(c))
                 .map(|s| (*s).to_owned())
                 .collect();
+            let (toggle_kind, toggle_target, toggle_enabled) =
+                resolve_catalog_toggle(spec, &installed_list, manifest.as_ref());
             CatalogItemView {
                 id: spec.id.to_owned(),
                 name: spec.name.to_owned(),
@@ -346,6 +352,9 @@ pub fn list_catalog(base: &Path, config: &Config) -> CatalogView {
                 missing_requirements,
                 active_conflicts,
                 can_rollback: manifest.is_some(),
+                toggle_kind,
+                toggle_target,
+                toggle_enabled,
             }
         })
         .collect();
@@ -357,6 +366,57 @@ pub fn list_catalog(base: &Path, config: &Config) -> CatalogView {
         vicehook_installed,
         mods_dir_ready,
     }
+}
+
+fn resolve_catalog_toggle(
+    spec: &CatalogModSpec,
+    installed: &super::ModList,
+    manifest: Option<&BackupManifest>,
+) -> (Option<String>, Option<String>, Option<bool>) {
+    if spec.id == "vise" {
+        if let Some(v) = &installed.vise {
+            return (Some("vise".into()), None, Some(v.enabled));
+        }
+        return (None, None, None);
+    }
+    let manifest_names: Vec<String> = manifest
+        .map(|m| {
+            m.created_files
+                .iter()
+                .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
+                .map(|s| s.to_ascii_lowercase())
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let matches_name = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        let base = lower
+            .strip_suffix(".disabled")
+            .or_else(|| lower.strip_suffix(".off"))
+            .unwrap_or(&lower);
+        spec.detect_files.iter().any(|needle| {
+            let n = needle.to_ascii_lowercase();
+            base == n || base.starts_with(&n)
+        }) || manifest_names.iter().any(|mn| mn == base)
+    };
+
+    if let Some(m) = installed.mods.iter().find(|m| matches_name(&m.name)) {
+        return (
+            Some("file".into()),
+            Some(m.path.to_string_lossy().into_owned()),
+            Some(m.enabled),
+        );
+    }
+    if let Some(v) = &installed.vise {
+        if let Some(p) = v.plugins.iter().find(|p| matches_name(&p.name)) {
+            return (Some("plugin".into()), Some(p.name.clone()), Some(p.enabled));
+        }
+        if let Some(s) = v.scripts.iter().find(|s| matches_name(&s.name)) {
+            return (Some("script".into()), Some(s.name.clone()), Some(s.enabled));
+        }
+    }
+    (None, None, None)
 }
 
 fn allowed_download_host(url: &str) -> bool {

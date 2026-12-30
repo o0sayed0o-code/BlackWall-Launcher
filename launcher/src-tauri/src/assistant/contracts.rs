@@ -28,8 +28,7 @@ pub const DENYLIST_KEYS: &[&str] = &[
     "shaderReplace",
     "modsDir",
     "mfgUnlocker",
-    // Shader cache & pipeline invariants
-    "prepareMode",
+    // Shader cache & pipeline invariants (cacheDir & shaderReplace remain permanently protected!)
     "hidePipelineBanner",
     "LARP_SHADER_REPLACE",
     "LARP_CACHE_DIR",
@@ -96,6 +95,11 @@ pub const TUNABLE_LAUNCH_KEYS: &[&str] = &[
     "vramRefusalPark",
     "xeMfg",
     "prepareRamGuard",
+    "prepareMode",
+    "preloadNoDepthMode",
+    "backgroundPreWarm",
+    "backgroundCleaner",
+    "backgroundCleanerMode",
 ];
 
 /// Safe `settings.ini` (`Page::Picture`) keys the Expert Engine and Validator may tune.
@@ -496,4 +500,13 @@ pub struct SessionMetrics {
     /// Attributed primary bottleneck (`"gpu"`, `"cpu"`, `"vram"`, `"ram"`, `"mixed"`, `"capped"`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bottleneck: Option<String>,
+    /// `v1.5.0` True if startup pipeline workers were throttled to 1 due to low free RAM.
+    #[serde(default)]
+    pub startup_workers_throttled: bool,
+    /// `v1.5.0` True if Tier-1 drawn graphics preload was paused due to low free RAM.
+    #[serde(default)]
+    pub startup_tier1_paused: bool,
+    /// `v1.5.0` Observed free Windows physical RAM (MB) at startup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avail_ram_at_start_mb: Option<u32>,
 }

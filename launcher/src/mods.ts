@@ -29,7 +29,12 @@ export type ModChange =
   | { kind: 'plugin' | 'script'; name: string }
 
 export function renderMods(list: ModList | undefined, extra: string, nativeOff: boolean, busy: boolean,
-  { checks, progress }: { checks?: ModChecks; progress?: string } = {}) {
+  { checks, progress, hotkeyHeader, renderRowHotkeys }: {
+    checks?: ModChecks
+    progress?: string
+    hotkeyHeader?: string
+    renderRowHotkeys?: (path: string, name: string) => string
+  } = {}) {
   const refresh = `<button type="button" class="btn" id="mods-refresh" data-action="mods-refresh">${icons.refresh}${esc(t('Refresh'))}</button>`
   if (!list) return refresh
   const openButton = (kind: string, label: string, style = '') =>
@@ -51,7 +56,8 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
   const linked = Object.values(sources).some(Boolean)
   function entry(file: ModFile, toggle: string) {
     const path = file.path
-    if (!Object.hasOwn(sources, path)) return toggle
+    const hkMarkup = renderRowHotkeys ? renderRowHotkeys(path, file.name) : ''
+    if (!Object.hasOwn(sources, path)) return hkMarkup ? `<div class="mod-entry">${toggle}${hkMarkup}</div>` : toggle
     const source = sources[path]
     const check = checks?.get(path)
     const result = source && check && check.source.repo === source.repo && check.source.version === source.version
@@ -67,7 +73,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
         : result.available === null
           ? `<small>${esc(t('Latest release: {0}', result.tag))}</small>`
           : `<small class="mod-current">${esc(t('Up to date'))}</small>`
-    return `<div class="mod-entry">${toggle}<div class="mod-source">${action('link', label, 'ghost')}${status}</div></div>`
+    return `<div class="mod-entry">${toggle}${hkMarkup}<div class="mod-source">${action('link', label, 'ghost')}${status}</div></div>`
   }
   const paused = t('Inactive')
   const conflict = t('File conflict')
@@ -99,6 +105,7 @@ export function renderMods(list: ModList | undefined, extra: string, nativeOff: 
     </section>` : ''
   const on = list.mods.filter(file => file.enabled && !file.conflict && !file.shadowed).length
   return `<div class="mods-page">
+    ${hotkeyHeader ?? ''}
     ${profileBar(list.profiles, busy)}
     <div class="page-head">
       <p>${esc(!list.mods.length ? t('No native mods found.') : disabled ? t('Mods are off') : t('{0} of {1} mods are on', on, list.mods.length))}</p>

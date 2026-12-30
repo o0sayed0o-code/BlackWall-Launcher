@@ -293,10 +293,45 @@ impl Runner {
                 kind == Kind::Play && config.launch.discord_rpc,
                 env!("CARGO_PKG_VERSION"),
             );
-            // M6 Resource Governor: ALWAYS unload local LLM before launching the game so
-            // 100% of system RAM and shared UMA VRAM is available to GTA VI.
+            // v1.5.0: Always yield any silent background shader pre-warming before Play or foreground Shaders.
+            if matches!(kind, Kind::Play | Kind::Shaders) {
+                let launcher_state = output.app.state::<crate::Launcher>();
+                launcher_state.bg_prewarm.stop(Some(&output.app));
+            }
+            // M6 Resource Governor + v1.5.0 Pre-Launch RAM Headroom & WebView2 Auto-Trim:
+            // Unload local LLM, trim launcher/WebView2 working set, and start play-session cleaner guard.
+            let mut guard_started = false;
             if kind == Kind::Play {
-                output.app.state::<crate::Launcher>().assistant_llm.unload_for_gameplay();
+                let (cleaner, trimmed, ram) = {
+                    let launcher_state = output.app.state::<crate::Launcher>();
+                    launcher_state.assistant_llm.unload_for_gameplay();
+                    let trimmed = crate::background_cleaner::trim_launcher_working_set();
+                    let ram = crate::background_cleaner::ram_headroom();
+                    (launcher_state.cleaner.clone(), trimmed, ram)
+                };
+                output.note(format!(
+                    "Pre-launch RAM check: {} MB free / {} MB total (launcher trimmed: {}, cleaner: {})",
+                    ram.avail_phys_mb,
+                    ram.total_phys_mb,
+                    if trimmed { "yes" } else { "no" },
+                    if config.launch.background_cleaner { &config.launch.background_cleaner_mode } else { "off" },
+                ));
+                if config.launch.background_cleaner && config.launch.background_cleaner_guard {
+                    let scan = crate::background_cleaner::scan_background_apps(
+                        &config.launch.background_cleaner_exclusions,
+                        &cleaner,
+                    );
+                    let watch: Vec<String> = scan
+                        .apps
+                        .into_iter()
+                        .filter(|a| a.selected_by_default && !a.excluded)
+                        .map(|a| a.exe_name)
+                        .collect();
+                    if !watch.is_empty() {
+                        cleaner.start_guard(watch);
+                        guard_started = true;
+                    }
+                }
             }
             let mut live_observer = (kind == Kind::Play && config.assistant.enabled).then(|| {
                 crate::assistant::observer::LiveObserver::new(
@@ -314,6 +349,22 @@ impl Runner {
                 live_observer.as_mut(),
             );
             drop(_discord);
+            if kind == Kind::Play {
+                let restored_count = {
+                    let launcher_state = output.app.state::<crate::Launcher>();
+                    if guard_started {
+                        launcher_state.cleaner.stop_guard();
+                    }
+                    if config.launch.background_cleaner && config.launch.background_cleaner_restore {
+                        launcher_state.cleaner.restore_closed_apps().len()
+                    } else {
+                        0
+                    }
+                };
+                if restored_count > 0 {
+                    output.note(format!("Restored {restored_count} background app(s) after gameplay."));
+                }
+            }
             if kind == Kind::Play
                 && config.launch.auto_minimize
                 && let Some(window) = output.app.get_webview_window("main")

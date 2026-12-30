@@ -1,7 +1,7 @@
 import { t } from '../i18n'
 import { esc } from '../ui'
 import type { ModChecks, ModSource, ModUpdate } from '../mods'
-import { setNotice } from '../feedback'
+import { flashSaved, setNotice } from '../feedback'
 import { renderMods, type ModChange, type ModList } from '../mods'
 import { saveConfig } from '../persistence'
 import { el, profileEditBlocked, tx } from '../render'
@@ -19,6 +19,7 @@ import {
   type CatalogCategory, type CatalogFilterOptions, type CatalogProgress, type CatalogSubTab, type CatalogView,
   renderCatalogPromoBanner, renderModCatalog, renderModsSubTabs, renderViseQuickCard,
 } from '../mods-catalog'
+import { type ModHotkeyInfo, openModHotkeyModal, renderModHotkeyHelpStrip, renderModRowHotkeys } from '../mods-hotkeys'
 import { isArabicUi } from '../v14-stability-rows'
 
 function modsLocked(): boolean {
@@ -26,6 +27,7 @@ function modsLocked(): boolean {
 }
 
 let catalogView: CatalogView | undefined
+let modHotkeys: ModHotkeyInfo[] = []
 let activeSubTab: CatalogSubTab = 'installed'
 let catalogCategory: CatalogCategory = 'all'
 let catalogSearch = ''
@@ -51,15 +53,17 @@ async function refreshMods(): Promise<void> {
   const root = state.config.paths.larpExe
   const extra = state.config.paths.modsDir
   try {
-    const [next, profiles, catalog] = await Promise.all([
+    const [next, profiles, catalog, hotkeys] = await Promise.all([
       invoke<ModList>('list_mods', { config: state.config }),
       invoke<ModProfiles>('list_mod_profiles').catch(() => null),
       invoke<CatalogView>('list_mod_catalog', { config: state.config }).catch(() => undefined),
+      invoke<ModHotkeyInfo[]>('list_mod_hotkeys', { config: state.config }).catch(() => []),
     ])
     next.profiles = profiles
     if (id !== state.modsRequest || root !== state.config.paths.larpExe || extra !== state.config.paths.modsDir) return
     state.mods = next
     catalogView = catalog
+    modHotkeys = hotkeys
     if (state.tab === 'Mods') views.renderPane()
   } catch (error) {
     if (id === state.modsRequest && state.tab === 'Mods') setNotice(error, true)
@@ -188,7 +192,9 @@ const checks: ModChecks = new Map()
 let progress = ''
 
 function renderModsPage(): string {
-  const installedCount = (state.mods?.mods.length ?? 0) + (state.mods?.vise?.plugins.length ?? 0)
+  const installedCount = (state.mods?.mods.length ?? 0)
+    + (state.mods?.vise?.plugins.length ?? 0)
+    + (state.mods?.vise?.scripts.length ?? 0)
   const catalogCount = catalogView?.items.length ?? 49
   const busy = modsLocked()
   const subTabs = renderModsSubTabs(activeSubTab, catalogCount, installedCount)
@@ -205,7 +211,14 @@ function renderModsPage(): string {
   }
   const promo = renderCatalogPromoBanner(catalogView)
   const viseCard = renderViseQuickCard(catalogView, busy, catalogProgress)
-  return `<div class="mods-shell">${subTabs}${promo}${viseCard}${renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, busy, { checks, progress })}</div>`
+  const hkByPath = new Map(modHotkeys.map(h => [h.modPath.toLowerCase(), h]))
+  const hkByName = new Map(modHotkeys.map(h => [h.modName.toLowerCase(), h]))
+  return `<div class="mods-shell">${subTabs}${promo}${viseCard}${renderMods(state.mods, state.config.paths.modsDir, state.config.launch.disableNativeMods, busy, {
+    checks,
+    progress,
+    hotkeyHeader: renderModHotkeyHelpStrip(modHotkeys),
+    renderRowHotkeys: (path, name) => renderModRowHotkeys(hkByPath.get(path.toLowerCase()) ?? hkByName.get(name.toLowerCase()), busy),
+  })}</div>`
 }
 
 function repositoryDialog(path: string, source?: ModSource | null): Promise<{ repo: string | null; version: string } | undefined> {
@@ -331,11 +344,28 @@ async function runModAction(name: string, triggerBtn?: HTMLButtonElement): Promi
     case 'mods-delete':
       await manageProfile(name, triggerBtn?.dataset.name)
       break
+    case 'mods-hotkeys': {
+      const targetPath = triggerBtn?.dataset.modPath
+      if (!targetPath || modsLocked()) return
+      const info = modHotkeys.find(h => h.modPath.toLowerCase() === targetPath.toLowerCase())
+      if (info) {
+        openModHotkeyModal(info, modHotkeys, state.config, {
+          onSaved: next => {
+            modHotkeys = next
+            views.renderPane()
+          },
+          onFlash: label => flashSaved(label),
+          onError: err => setNotice(err, true),
+        })
+      }
+      break
+    }
     case 'catalog-tab': {
       const nextTab = triggerBtn?.dataset.subtab as CatalogSubTab | undefined
       if (nextTab === 'installed' || nextTab === 'catalog') {
         activeSubTab = nextTab
         views.renderPane()
+        if (!state.modsBusy) void refreshMods()
       }
       break
     }

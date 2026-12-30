@@ -124,6 +124,8 @@ const DICT: Record<string, BiEntry> = {
   quickPrompt4: ['Analyze last session', 'حلّل آخر جلسة لعب'],
   quickPrompt5: ['Compare my profile vs AI Tuned', 'قارن بروفايلي مع AI Tuned'],
   quickPrompt6: ['Check mod conflicts & catalog', 'فحص تعارضات المودات والكتالوج'],
+  quickPrompt7: ['Speed up shader startup', 'كيف أسرّع بابينق الشيدرز؟'],
+  quickPrompt8: ['Clean background apps for RAM', 'تنظيف تطبيقات الخلفية لزيادة الرام'],
 
   // Profile Comparison & Smart Hybrid Merge
   compareProfilesBtn: ['Compare with My Profile', 'مقارنة مع بروفايلي'],

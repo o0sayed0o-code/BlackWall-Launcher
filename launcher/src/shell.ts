@@ -72,6 +72,8 @@ import { connectViews, type Page } from './views'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { mountAssistant, openAssistantDrawer, refreshAssistantUi } from './assistant'
+import { openWhatsNewModal } from './whats-new'
+import { runPreLaunchCleanerIfEnabled } from './v15-boost'
 
 const pages: Record<Tab, { label: string; icon: string; page: Page }> = {
   Play: { label: 'Play', icon: icons.play, page: playPage },
@@ -592,6 +594,10 @@ async function launchProcess(kind: ProcessKind, playAfter = false): Promise<void
           edit !== state.cacheEdit || revision !== state.updateRevision || !pathsReady(kind, state.pathStates)) return
     }
     if (kind === 'shaders') setPlayWhenDone(playAfter)
+    if (kind === 'play' && state.config.launch?.backgroundCleaner && typeof runPreLaunchCleanerIfEnabled === 'function') {
+      const cleanDecision = await runPreLaunchCleanerIfEnabled()
+      if (cleanDecision === 'cancel') return
+    }
     await invoke<void>('start_process', { config: state.config, kind, changes: {} })
   } catch (error) {
     if (kind === 'shaders') setPlayWhenDone(false)
@@ -744,7 +750,11 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'mods-rename':
     case 'mods-delete':
     case 'mods-restore':
+    case 'mods-hotkeys':
       await runModAction(name, triggerBtn)
+      break
+    case 'open-whats-new':
+      openWhatsNewModal(false)
       break
     case 'dismiss-shader-result':
       state.shaderResult = undefined

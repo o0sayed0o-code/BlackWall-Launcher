@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assistant;
+mod background_cleaner;
 mod benchmark;
 mod bindings;
 mod brand;
@@ -56,6 +57,8 @@ struct Launcher {
     runner: process::Runner,
     benchmark: Arc<benchmark::Control>,
     assistant_llm: assistant::llm::SidecarGovernor,
+    cleaner: background_cleaner::CleanerState,
+    bg_prewarm: process::prewarm::BackgroundPreWarm,
 }
 
 impl Launcher {
@@ -71,6 +74,8 @@ impl Launcher {
             runner: process::Runner::default(),
             benchmark: Arc::default(),
             assistant_llm: assistant::llm::SidecarGovernor::default(),
+            cleaner: background_cleaner::CleanerState::default(),
+            bg_prewarm: process::prewarm::BackgroundPreWarm::default(),
         }
     }
 }
@@ -1065,8 +1070,11 @@ fn main() {
                 api.prevent_close();
             }
             if matches!(event, WindowEvent::Destroyed) {
-                window.state::<Launcher>().benchmark.stop();
-                window.state::<Launcher>().assistant_llm.unload_for_gameplay();
+                let st = window.state::<Launcher>();
+                st.benchmark.stop();
+                st.bg_prewarm.stop(None);
+                st.cleaner.stop_guard();
+                st.assistant_llm.unload_for_gameplay();
             }
             window_state::event(window, event);
         })
@@ -1159,6 +1167,16 @@ fn main() {
             assistant::assistant_clear_all_data,
             assistant::assistant_unload_llm,
             assistant::assistant_audit_log,
+            scan_background_apps,
+            clean_background_apps,
+            restore_background_apps,
+            ram_headroom_info,
+            bg_prewarm_status,
+            bg_prewarm_start,
+            bg_prewarm_stop,
+            list_mod_hotkeys,
+            save_mod_hotkeys,
+            defender_cache_status,
         ])
         .run(tauri::generate_context!())
         .expect("Black Wall Launcher failed to start");
@@ -1297,4 +1315,121 @@ async fn save_benchmark_report(app: AppHandle, png: Vec<u8>) -> Reply<bool> {
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// v1.5.0 Tauri IPC Commands: Background App Cleaner, Silent Pre-Warm,
+// Defender Cache Status, and In-Launcher Mod Hotkey Configurator.
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn ram_headroom_info() -> Reply<background_cleaner::RamHeadroom> {
+    async_runtime::spawn_blocking(background_cleaner::ram_headroom)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_background_apps(
+    state: State<'_, Launcher>,
+    exclusions: Vec<String>,
+) -> Reply<background_cleaner::BackgroundScan> {
+    let cleaner = state.cleaner.clone();
+    async_runtime::spawn_blocking(move || {
+        background_cleaner::scan_background_apps(&exclusions, &cleaner)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn clean_background_apps(
+    state: State<'_, Launcher>,
+    apps: Vec<String>,
+    exclusions: Vec<String>,
+) -> Reply<background_cleaner::CleanReport> {
+    let cleaner = state.cleaner.clone();
+    async_runtime::spawn_blocking(move || {
+        background_cleaner::clean_background_apps(&apps, &exclusions, &cleaner)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn restore_background_apps(state: State<'_, Launcher>) -> Reply<Vec<String>> {
+    let cleaner = state.cleaner.clone();
+    async_runtime::spawn_blocking(move || cleaner.restore_closed_apps())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn bg_prewarm_status(
+    state: State<'_, Launcher>,
+    cache_dir: PathBuf,
+) -> Reply<process::prewarm::PreWarmStatus> {
+    let prewarm = state.bg_prewarm.clone();
+    async_runtime::spawn_blocking(move || prewarm.status(&cache_dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn bg_prewarm_start(
+    app: AppHandle,
+    state: State<'_, Launcher>,
+    config: Config,
+    force: bool,
+) -> Reply<process::prewarm::PreWarmStatus> {
+    if state.runner.busy() {
+        return Err("Another operation is already running.".into());
+    }
+    let prewarm = state.bg_prewarm.clone();
+    async_runtime::spawn_blocking(move || reply(prewarm.start(app, config, force)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn bg_prewarm_stop(app: AppHandle, state: State<'_, Launcher>) {
+    state.bg_prewarm.stop(Some(&app));
+}
+
+#[tauri::command]
+async fn list_mod_hotkeys(config: Config) -> Reply<Vec<mods::hotkeys::ModHotkeyInfo>> {
+    async_runtime::spawn_blocking(move || mods::hotkeys::list_mod_hotkeys(&config))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_mod_hotkeys(
+    config: Config,
+    config_path: PathBuf,
+    updates: Vec<mods::hotkeys::HotkeyUpdate>,
+) -> Reply<Vec<mods::hotkeys::ModHotkeyInfo>> {
+    async_runtime::spawn_blocking(move || {
+        reply(mods::hotkeys::save_mod_hotkeys(&config, &config_path, &updates))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn defender_cache_status(state: State<'_, Launcher>, cache_dir: PathBuf) -> Reply<bool> {
+    let base = state.base.clone();
+    async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        {
+            crate::platform::checks::is_defender_cache_excluded(&base, &cache_dir)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (base, cache_dir);
+            true
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
 }

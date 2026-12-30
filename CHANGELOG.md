@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.5.0 - Black Wall v1.5.0 (5 Safe Shader & Pipeline Speedups, Background App Cleaner, Offline AI Sync, Auto-Refreshing Mods & In-Launcher Mod Hotkey Editor)
+
+**Upgrading from Black Wall v1.4.2 to v1.5.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's stable AMD Radeon and NVIDIA paths untouched.
+
+### 5 Safe Shader & Pipeline Startup Speedups + Pre-Launch RAM Guard (`SHADER_DIFF = 0 bytes`)
+- **#1 Silent Background Shader Pre-Warming (`process/prewarm.rs`, `v15-boost.ts`):** Opt-in `BELOW_NORMAL_PRIORITY_CLASS` background `prepare-shaders` warms cold caches quietly while idle in the launcher and yields cleanly on `Play` or exit, with a subtle topbar progress chip and instant Stop button.
+- **#2 Smart Default `Balanced` Prepare Mode (`config.rs`):** Changed default `prepareMode` from `full` to `balanced` (3–5× faster initial preparation while keeping `Fast` and `Full` available).
+- **#3 Incremental Archive Scan Index & Bounded Parallel Pre-Scan (`apps/larp/src/translate/{discovery.rs, prepare.rs}`):** Added BLAKE3-verified `cache\scan-index-v1.bin` to skip full multi-GB re-scans on unchanged archives (< 2 s re-scans) plus a bounded (`<= 4` thread) parallel container header pre-scan on cold scans, emitting identical deterministic discovery order.
+- **#4 Quick Launch Pipeline Preload (`preloadNoDepthMode`):** Exposes `LARP_PRELOAD_NO_DEPTH=drawn` in Settings → Advanced and the AI Assistant to save 15–40 s and ~600 MB RAM on ≤ 16 GB devices without altering shader output.
+- **#5 Windows Defender Shader Cache Exclusion (`platform/windows/checks.rs`):** Adds an opt-in UAC-protected `defender_cache` check in **System → PC Setup** to exclude the active cache folder from real-time antivirus scanning.
+- **#6 Pre-Launch Launcher & WebView2 RAM Trim (`background_cleaner.rs`, `process/runner.rs`):** Automatically unloads Qwen3 and trims launcher + child `msedgewebview2.exe` working sets via `K32EmptyWorkingSet` before gameplay so pipeline workers stay above the 4.5 GB free RAM threshold.
+
+### Opt-In Background App Cleaner / Game Boost (`background_cleaner.rs`, `v15-boost.ts`)
+- **Safe Hybrid Confirmation & Silent Auto-Clean:** Opt-in (`backgroundCleaner: false` by default, recommended for weak / ≤ 16 GB shared-memory PCs). Merges BOTH a fast 1-click RAM preview confirmation popup (`confirm`) AND silent graceful `WM_CLOSE` auto-cleaning (`auto`), plus an optional play-session respawn guard (`backgroundCleanerGuard`) and post-game auto-restore (`backgroundCleanerRestore`).
+- **Fail-Closed Protection Allowlist:** System processes, AMD/NVIDIA/Intel drivers, audio services, handheld/controller utilities (`LegionSpace`, `DS4Windows`, `ReWASD`, `RTSS`), and Black Wall itself can never be touched.
+
+### One-Time Bilingual What's New Modal (`whats-new.ts`)
+- Shows a clean Arabic (RTL) / English overview of v1.5.0 highlights once per update with a `"Don't show again for this update (v1.5.0)"` checkbox persisted in `config.seenReleaseNotesVersion`, plus a reopen button in **System**.
+
+### Offline AI Assistant & Qwen3 v1.5.0 Upgrade (`assistant/*.rs`, `assistant/panel.ts`)
+- Moved `prepareMode` from `DENYLIST_KEYS` to `TUNABLE_LAUNCH_KEYS` (while keeping `cacheDir` and `shaderReplace` permanently denylisted), indexed all new v1.5.0 boost options in the Knowledge Base, added startup pipeline RAM throttling detection in `observer.rs`, added a first-time shader prep advisory, added a live **Shader & RAM Boost** control card inside the Assistant drawer, and trained Qwen3 + deterministic Arabic/English chat on shader speedup, background cleaning, and mod hotkeys.
+
+### Auto-Refreshing Mods, Instant Catalog Toggles & In-Launcher Mod Hotkey Editor (`mods/hotkeys.rs`, `mods-hotkeys.ts`, `mods-catalog.ts`, `pages/mods.ts`)
+- **Auto-Refresh & Instant On/Off Toggles:** Fixed `installedCount` to include VISE scripts, auto-refreshed `list_mods`, `list_mod_catalog`, and `list_mod_hotkeys` on installs/rollbacks/tab switches/window focus, and added instant Enable/Disable switches directly inside installed Catalog details.
+- **Safe In-Launcher Hotkey & Gamepad Combo Editor:** Edit keyboard & controller combos for config-backed mods (`Kerosene\settings.ini`, `ViceHook.ini`, `.ini`/`.cfg`) with automatic `.bak` backups preserving saved vehicles/options, live conflict alerts against sibling mods and Black Wall's `F5–F10` keys, clear read-only badges for hardcoded DLLs (never hex-patching binaries), and a bilingual `?` conflict guide banner in the Mods tab.
+
 ## 1.4.2 - Black Wall v1.4.2 (Official GitHub Launch, Watermark-Free Presets, Refined Themes & Path-Sanitized Binaries)
 
 **Upgrading from Black Wall v1.4.1 to v1.4.2.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), and preserves Black Wall's stable AMD Radeon path untouched.

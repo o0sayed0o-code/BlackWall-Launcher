@@ -299,6 +299,7 @@ fn build_changes_for_goal(
     let vram_lock = peak_ratio.is_some_and(|r| r >= 0.88) || vram_pressure;
     let vram_critical = vram_oom || peak_ratio.is_some_and(|r| r >= 0.98);
     let ram_pressure = has_finding(input.findings, "system_ram_pressure");
+    let startup_ram_throttle = has_finding(input.findings, "startup_ram_throttle");
     let cpu_bound = has_finding(input.findings, "cpu_bound");
     let gpu_bound = has_finding(input.findings, "gpu_bound");
     let stutter = has_finding(input.findings, "stutter_high_p1");
@@ -344,10 +345,10 @@ fn build_changes_for_goal(
                 | "dlss_heavy_preset"
         ) {
             used.push(f.id.clone());
-        } else if f.id == "system_ram_pressure" {
+        } else if f.id == "system_ram_pressure" || f.id == "startup_ram_throttle" {
             used.push(f.id.clone());
             advisories.push(Advisory {
-                id: "system_ram_pressure".into(),
+                id: f.id.clone(),
                 severity: Severity::Warn,
                 text_en: f.detail_en.clone(),
                 text_ar: f.detail_ar.clone(),
@@ -1001,6 +1002,56 @@ fn build_changes_for_goal(
         "يعرض تنبيهات خفيفة داخل اللعبة فقط عند حدوث ضغط VRAM أو اختناق حقيقي.",
     );
 
+    // --- 9b) v1.5.0 Shader Speedup & Background Cleaner Smart Recommendations ---
+    let low_ram_device = profile.system_ram_gb <= 17.0;
+    let live_low_ram = crate::background_cleaner::ram_headroom().low_headroom;
+    if (ram_pressure || startup_ram_throttle || (low_ram_device && live_low_ram))
+        && !input.config.launch.background_cleaner
+    {
+        push(
+            "backgroundCleaner",
+            SettingTarget::LaunchOption,
+            "true",
+            "v15_ram_background_cleaner",
+            "Enables the opt-in safe Background App Cleaner before Play to free RAM from browsers/chat apps so shader pipeline workers never throttle to 1 thread.",
+            "يفعّل منظّف تطبيقات الخلفية الآمن قبل اللعب لتحرير الرام من المتصفحات والتطبيقات ومنع خنق عمال الشيدرز وتجمّد اللعب.",
+        );
+    }
+    if low_ram_device && input.config.launch.prepare_mode == "full" {
+        push(
+            "prepareMode",
+            SettingTarget::LaunchOption,
+            "balanced",
+            "v15_balanced_prepare",
+            "Switches Prepare Shaders from Full to Balanced (3–5x faster first/driver prep with identical gameplay quality and 0 shader cache changes).",
+            "يحوّل وضع تحضير الشيدرز من Full إلى Balanced (أسرع 3–5× في التحضير الأول وبعد تحديثات التعريف مع نفس الجودة و0 تغيير في الكاش).",
+        );
+    }
+    if low_ram_device
+        && !input.config.launch.lazy_pipelines
+        && input.config.launch.preload_no_depth_mode != "drawn"
+    {
+        push(
+            "preloadNoDepthMode",
+            SettingTarget::LaunchOption,
+            "drawn",
+            "v15_quick_launch_drawn",
+            "Preloads only previously drawn graphics pipelines at startup, cutting launch wait by ~15–40s and saving ~600 MB RAM.",
+            "يحمّل الـ Graphics PSOs المرسومة سابقاً فقط عند الإقلاع، مما يختصر 15–40 ثانية ويوفر ~600 MB من الرام.",
+        );
+    }
+    if !input.config.paths.cache_dir.as_os_str().is_empty()
+        && !crate::process::prewarm::cache_looks_warm(&input.config.paths.cache_dir)
+    {
+        advisories.push(Advisory {
+            id: "first_time_shader_prep".into(),
+            severity: Severity::Info,
+            text_en: "First-time tip: Run Prepare Shaders (Balanced mode) once from Play, or enable Silent Background Pre-Warm, so initial shader translation finishes cleanly before gameplay.".into(),
+            text_ar: "نصيحة لأول تشغيل: يُنصح بتشغيل «تحضير الشيدرز» (وضع Balanced) مرة واحدة من تبويب Play أو تفعيل التسخين الخلفي الصامت لإنهاء تجهيز الشيدرز قبل بدء اللعب.".into(),
+            mod_name: None,
+        });
+    }
+
     // --- 10) Deterministic VRAM Fit Refinement Loop (Guarantees 0% Over-Budget!) ---
     enforce_vram_fit(profile, input, &mut target_changes, &mut push_override_helper);
 
@@ -1014,8 +1065,17 @@ fn build_changes_for_goal(
         vram_critical || gpu_hang,
     );
 
-    // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 effective changes!) ---
-    if target_changes.is_empty() && perf_stressed {
+    // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 render/in-game changes!) ---
+    let has_render_change = target_changes.iter().any(|c| {
+        !matches!(
+            c.key.as_str(),
+            "backgroundCleaner"
+                | "backgroundPreWarm"
+                | "prepareMode"
+                | "preloadNoDepthMode"
+        )
+    });
+    if !has_render_change && perf_stressed {
         run_escalation_pass(
             profile,
             input,

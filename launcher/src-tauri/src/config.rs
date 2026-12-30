@@ -144,6 +144,20 @@ pub struct LaunchOptions {
     pub xe_mfg: bool,
     /// `v1.4.0` Prepare Shaders RAM Guard (`LARP_PREPARE_RAM_GUARD=1`, default on).
     pub prepare_ram_guard: bool,
+    /// `v1.5.0` Quick Launch startup preload mode (`LARP_PRELOAD_NO_DEPTH`: `auto` | `drawn`).
+    pub preload_no_depth_mode: String,
+    /// `v1.5.0` Opt-in silent low-priority background shader pre-warming while launcher is idle.
+    pub background_pre_warm: bool,
+    /// `v1.5.0` Opt-in safe Background App Cleaner before Play (recommended on <= 16 GB RAM).
+    pub background_cleaner: bool,
+    /// `v1.5.0` Background cleaner launch mode: `confirm` (quick popup before Play) or `auto` (silent).
+    pub background_cleaner_mode: String,
+    /// `v1.5.0` Keep user-closed heavy apps from respawning during shader startup & gameplay.
+    pub background_cleaner_guard: bool,
+    /// `v1.5.0` Automatically reopen apps closed by the cleaner after GTA VI exits.
+    pub background_cleaner_restore: bool,
+    /// `v1.5.0` Machine-local list of exe names excluded from Background App Cleaner.
+    pub background_cleaner_exclusions: Vec<String>,
     /// `last`, `primary` or the id of a display ([`crate::displays`]).
     #[serde(deserialize_with = "text_or_empty")]
     pub game_display: String,
@@ -176,6 +190,7 @@ impl LaunchOptions {
             discord_rpc: defaults.discord_rpc,
             gpu_crash_diagnostics: defaults.gpu_crash_diagnostics,
             gpu_crash_auto: defaults.gpu_crash_auto,
+            background_cleaner_exclusions: defaults.background_cleaner_exclusions,
             game_display: defaults.game_display,
             game_display_name: defaults.game_display_name,
             ..self.clone()
@@ -198,6 +213,7 @@ impl LaunchOptions {
             discord_rpc: local.discord_rpc,
             gpu_crash_diagnostics: local.gpu_crash_diagnostics,
             gpu_crash_auto: local.gpu_crash_auto,
+            background_cleaner_exclusions: local.background_cleaner_exclusions.clone(),
             game_display: local.game_display.clone(),
             game_display_name: local.game_display_name.clone(),
             ..self.clone()
@@ -223,7 +239,7 @@ impl Default for LaunchOptions {
             mip_bias: None,
             subrender_workers: 0,
             lazy_pipelines: false,
-            prepare_mode: "full".into(),
+            prepare_mode: "balanced".into(),
             legacy_perf_overlay: None,
             hide_pipeline_banner: false,
             auto_minimize: true,
@@ -257,6 +273,13 @@ impl Default for LaunchOptions {
             vram_refusal_park: false,
             xe_mfg: false,
             prepare_ram_guard: true,
+            preload_no_depth_mode: "auto".into(),
+            background_pre_warm: false,
+            background_cleaner: false,
+            background_cleaner_mode: "confirm".into(),
+            background_cleaner_guard: true,
+            background_cleaner_restore: false,
+            background_cleaner_exclusions: Vec::new(),
             game_display: crate::displays::LAST.into(),
             game_display_name: String::new(),
         }
@@ -292,6 +315,8 @@ pub(crate) const DLSS_INT8_MODES: &[&str] = &[
     "off", "auto-precision", "auto-performance", "m-int8", "m-perf", "l-int8", "l-perf",
 ];
 pub(crate) const PREPARE_MODES: &[&str] = &["full", "balanced", "fast"];
+pub(crate) const PRELOAD_NO_DEPTH_MODES: &[&str] = &["auto", "drawn"];
+pub(crate) const BACKGROUND_CLEANER_MODES: &[&str] = &["confirm", "auto"];
 pub(crate) const MIN_MEMORY_BUDGET_MB: u64 = 512;
 pub(crate) const MAX_BUDGET_MB: u64 = u64::MAX >> 20;
 pub(crate) const MAX_CACHE_GB: u64 = u64::MAX >> 30;
@@ -369,6 +394,9 @@ pub struct Config {
     pub remember_window_state: bool,
     #[serde(default)]
     pub assistant: crate::assistant::contracts::AssistantSettings,
+    /// `v1.5.0` Last launcher version for which the user dismissed the "What's New" modal.
+    #[serde(default, rename = "seenReleaseNotesVersion")]
+    pub seen_release_notes_version: String,
 }
 
 impl Default for Config {
@@ -385,6 +413,7 @@ impl Default for Config {
             language: default_language(),
             remember_window_state: true,
             assistant: crate::assistant::contracts::AssistantSettings::default(),
+            seen_release_notes_version: String::new(),
         }
     }
 }
@@ -569,6 +598,14 @@ impl Config {
                 launch.prepare_mode, defaults.prepare_mode
             );
             launch.prepare_mode = defaults.prepare_mode;
+            dirty = true;
+        }
+        if !PRELOAD_NO_DEPTH_MODES.contains(&launch.preload_no_depth_mode.as_str()) {
+            launch.preload_no_depth_mode = defaults.preload_no_depth_mode;
+            dirty = true;
+        }
+        if !BACKGROUND_CLEANER_MODES.contains(&launch.background_cleaner_mode.as_str()) {
+            launch.background_cleaner_mode = defaults.background_cleaner_mode;
             dirty = true;
         }
         if launch.mip_bias.is_some_and(|value| !value.is_finite()) {
@@ -768,6 +805,14 @@ impl Config {
         ensure!(
             PREPARE_MODES.contains(&options.prepare_mode.as_str()),
             "Choose a supported shader preparation mode"
+        );
+        ensure!(
+            PRELOAD_NO_DEPTH_MODES.contains(&options.preload_no_depth_mode.as_str()),
+            "Choose a supported startup pipeline preload mode"
+        );
+        ensure!(
+            BACKGROUND_CLEANER_MODES.contains(&options.background_cleaner_mode.as_str()),
+            "Choose a supported background cleaner mode"
         );
         ensure!(
             CONTROLLER_LED_MODES.contains(&options.controller_led.as_str()),
@@ -1203,7 +1248,7 @@ mod tests {
     #[test]
     fn old_configs_keep_full_preparation_and_modes_round_trip() {
         let mut config: Config = serde_json::from_str(r#"{"launch": {"lazyPipelines": true}}"#).unwrap();
-        assert_eq!(config.launch.prepare_mode, "full");
+        assert_eq!(config.launch.prepare_mode, "balanced");
         for mode in ["fast", "balanced", "full"] {
             config.launch.prepare_mode = mode.into();
             config.validate().unwrap();
@@ -1388,7 +1433,7 @@ mod tests {
         assert_eq!(loaded.language, "auto");
         assert_eq!(loaded.launch.console, "series-s");
         assert_eq!(loaded.launch.resolution, DEFAULT);
-        assert_eq!(loaded.launch.prepare_mode, "full");
+        assert_eq!(loaded.launch.prepare_mode, "balanced");
         assert_eq!(loaded.launch.dlss_preset, DEFAULT);
         assert_eq!(loaded.launch.stream_budget, None);
         assert_eq!(loaded.launch.dlss_int8, "off");

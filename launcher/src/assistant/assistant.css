@@ -1024,3 +1024,25 @@ html[dir="rtl"] .bw-ai-msg {
   font-size: 13px;
   line-height: 1.65;
 }
+
+/* ---------- v1.5.0 Shader & RAM Boost Card inside Assistant ---------- */
+.bw-ai-boost-card {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+}
+
+.bw-ai-boost-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bw-ai-boost-lbl {
+  font-size: 12px;
+  color: var(--fg);
+}
+
+.bw-ai-mini-sel {
+  max-width: 175px;
+  font-size: 12px;
+  padding-block: 4px;
+}

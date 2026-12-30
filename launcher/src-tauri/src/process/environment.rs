@@ -94,6 +94,7 @@ pub(super) const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_RT",
     "LARP_SUBRENDER_WORKERS",
     "LARP_LAZY_PIPELINES",
+    "LARP_PRELOAD_NO_DEPTH",
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
     "LARP_ULTRAWIDE",
@@ -602,6 +603,9 @@ fn build_for_adapter(
     if launch.vram_refusal_park {
         child.env("LARP_REFUSAL_PARK", "1");
         child.env("LARP_CARD_HEAPS_FIT", "1");
+    }
+    if launch.preload_no_depth_mode == "drawn" {
+        child.env("LARP_PRELOAD_NO_DEPTH", "drawn");
     }
     if matches!(launch.controller_led.as_str(), "auto" | "dynamic") {
         child.env("LARP_CONTROLLER_LED", &launch.controller_led);

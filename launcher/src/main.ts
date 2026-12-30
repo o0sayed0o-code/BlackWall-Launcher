@@ -113,6 +113,15 @@ import './brand-dawn.css'
 import { refreshAssistantUi, triggerExplainForKey } from './assistant'
 import { updateAssistantPref } from './assistant/controls-rows'
 import { type V14LaunchBoolKey, updateV14LaunchOption } from './v14-stability-rows'
+import {
+  initBackgroundPreWarm,
+  restoreClosedBackgroundApps,
+  runManualCleanerModal,
+  stopBackgroundPreWarm,
+  type V15LaunchKey,
+  updateV15LaunchOption,
+} from './v15-boost'
+import { maybeShowWhatsNew } from './whats-new'
 import { showRow, stepRow } from './pages/settings/selector'
 
 function wireEvents(): void {
@@ -143,6 +152,21 @@ function wireEvents(): void {
     try {
       if (button.dataset.aiExplain) {
         triggerExplainForKey(button.dataset.aiExplain, button)
+        return
+      }
+      if (button.dataset.v15Action) {
+        const act = button.dataset.v15Action
+        if (act === 'clean-now') {
+          await runManualCleanerModal()
+          if (state.tab === 'Settings') drawSettingsTabContent()
+          refreshAssistantUi()
+        } else if (act === 'restore-apps') {
+          await restoreClosedBackgroundApps()
+          if (state.tab === 'Settings') drawSettingsTabContent()
+          refreshAssistantUi()
+        } else if (act === 'stop-prewarm') {
+          await stopBackgroundPreWarm()
+        }
         return
       }
       if (button.dataset.rowReset !== undefined) document.querySelector<HTMLButtonElement>('.focused .revert-btn, .focused [data-clear-path]')?.click()
@@ -232,7 +256,9 @@ function wireEvents(): void {
           await changePath('mfgUnlocker', '')
         } else {
           const defVal = state.boot.defaultLaunch[key as keyof LaunchOptions]
-          setLaunchOptionValue(key as keyof LaunchOptions, defVal)
+          if (defVal !== undefined && !Array.isArray(defVal)) {
+            setLaunchOptionValue(key as keyof LaunchOptions, defVal)
+          }
         }
       } else if (button.dataset.logFilter) {
         state.logFilter = button.dataset.logFilter as LogFilter
@@ -303,6 +329,18 @@ function wireEvents(): void {
       const key = target.dataset.v14Launch as V14LaunchBoolKey
       void updateV14LaunchOption(key, target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
+      })
+    } else if (target.dataset.v15Launch && target instanceof HTMLInputElement) {
+      const key = target.dataset.v15Launch as V15LaunchKey
+      void updateV15LaunchOption(key, target.checked, () => {
+        if (state.tab === 'Settings') drawSettingsTabContent()
+        refreshAssistantUi()
+      })
+    } else if (target.dataset.v15Select && target instanceof HTMLSelectElement) {
+      const key = target.dataset.v15Select as V15LaunchKey
+      void updateV15LaunchOption(key, target.value, () => {
+        if (state.tab === 'Settings') drawSettingsTabContent()
+        refreshAssistantUi()
       })
     } else if (target.dataset.launcher === 'rememberWindowState' && target instanceof HTMLInputElement) {
       void setWindowPreference(target).then(() => {
@@ -533,7 +571,7 @@ function wireEvents(): void {
   )
 
   window.addEventListener('focus', () => {
-    if (state.tab === 'Mods') void refreshMods()
+    if (state.tab === 'Mods' && !state.modsBusy) void refreshMods()
     void refreshSettings()
     void refreshDisplays()
   })
@@ -672,6 +710,13 @@ async function main(): Promise<void> {
 
   // Keep the Play checklist visible while recommendations load in the background.
   void refreshSetup()
+  if (typeof maybeShowWhatsNew === 'function') maybeShowWhatsNew()
+  if (typeof initBackgroundPreWarm === 'function') {
+    void initBackgroundPreWarm(() => {
+      if (state.tab === 'Settings') drawSettingsTabContent()
+      refreshAssistantUi()
+    })
+  }
 
   const hardware = detectHardware().catch(error => setNotice(error, true))
   // runtime_status includes the build comparison. Publish the choice before

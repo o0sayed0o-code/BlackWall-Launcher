@@ -74,6 +74,7 @@ fn empty_config_has_the_windows_wire_defaults() {
         "rainFixDefaultV090": true,
         "language": "auto",
         "rememberWindowState": true,
+        "seenReleaseNotesVersion": "",
         "theme": {"preset": "blackwall", "colors": {}},
         "assistant": {
             "enabled": true,
@@ -95,7 +96,7 @@ fn empty_config_has_the_windows_wire_defaults() {
             "streamBudget": null, "cardBudget": null, "keptMipsMb": null,
             "ultimateEdition": false, "viceCityPack": false,
             "dlssPreset": "default", "rrPreset": "auto", "dlssInt8": "off", "rt": "hardware", "mipBias": null,
-            "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "full",
+            "subrenderWorkers": 0, "lazyPipelines": false, "prepareMode": "balanced",
             "hidePipelineBanner": false, "autoMinimize": true, "autoRuntimes": true, "discordRpc": false,
             "gameLanguage": "auto", "ultrawide": false, "noLetterbox": false, "disableNativeMods": false,
             "allowTearing": true, "vsync": false, "asyncCompute": true,
@@ -106,6 +107,10 @@ fn empty_config_has_the_windows_wire_defaults() {
             "dsLightbar": "dynamic", "controllerLed": "off", "dsHaptics": true, "dstorageCacheGb": null,
             "useMfgUnlocker": true, "mfgUnlocker": "",
             "rrForceOn": false, "fgAhead": false, "vramRefusalPark": false, "xeMfg": false, "prepareRamGuard": true,
+            "preloadNoDepthMode": "auto", "backgroundPreWarm": false,
+            "backgroundCleaner": false, "backgroundCleanerMode": "confirm",
+            "backgroundCleanerGuard": true, "backgroundCleanerRestore": false,
+            "backgroundCleanerExclusions": [],
             "gameDisplay": "last", "gameDisplayName": ""
         }
     }"#,

@@ -66,6 +66,11 @@ pub fn current_value(config: &Config, values: &Values, key: &str, target: Settin
             "vramRefusalPark" => config.launch.vram_refusal_park.to_string(),
             "xeMfg" => config.launch.xe_mfg.to_string(),
             "prepareRamGuard" => config.launch.prepare_ram_guard.to_string(),
+            "prepareMode" => config.launch.prepare_mode.clone(),
+            "preloadNoDepthMode" => config.launch.preload_no_depth_mode.clone(),
+            "backgroundPreWarm" => config.launch.background_pre_warm.to_string(),
+            "backgroundCleaner" => config.launch.background_cleaner.to_string(),
+            "backgroundCleanerMode" => config.launch.background_cleaner_mode.clone(),
             _ => String::new(),
         },
         SettingTarget::SettingsIni => values
@@ -111,6 +116,11 @@ pub fn apply_change_in_memory(
             "vramRefusalPark" => config.launch.vram_refusal_park = parse_bool(&change.to)?,
             "xeMfg" => config.launch.xe_mfg = parse_bool(&change.to)?,
             "prepareRamGuard" => config.launch.prepare_ram_guard = parse_bool(&change.to)?,
+            "prepareMode" => config.launch.prepare_mode = change.to.clone(),
+            "preloadNoDepthMode" => config.launch.preload_no_depth_mode = change.to.clone(),
+            "backgroundPreWarm" => config.launch.background_pre_warm = parse_bool(&change.to)?,
+            "backgroundCleaner" => config.launch.background_cleaner = parse_bool(&change.to)?,
+            "backgroundCleanerMode" => config.launch.background_cleaner_mode = change.to.clone(),
             other => return Err(format!("unknown launch option '{other}'")),
         },
         SettingTarget::SettingsIni => {
@@ -148,7 +158,12 @@ fn is_valid_launch_value(key: &str, value: &str) -> bool {
         "subrenderWorkers" => matches!(value, "0" | "5" | "6" | "7" | "8"),
         "lazyPipelines" | "allowTearing" | "vsync" | "asyncCompute" | "rainFix"
         | "useMfgUnlocker" | "rrForceOn" | "fgAhead" | "vramRefusalPark" | "xeMfg"
-        | "prepareRamGuard" => matches!(value, "true" | "false"),
+        | "prepareRamGuard" | "backgroundPreWarm" | "backgroundCleaner" => {
+            matches!(value, "true" | "false")
+        }
+        "prepareMode" => matches!(value, "balanced" | "fast" | "full"),
+        "preloadNoDepthMode" => matches!(value, "auto" | "drawn"),
+        "backgroundCleanerMode" => matches!(value, "confirm" | "auto"),
         "deferLists" => matches!(value, "default" | "off" | "on" | "auto"),
         "preludeUploads" => matches!(value, "default" | "on" | "all"),
         _ => false,
@@ -568,7 +583,8 @@ mod tests {
             // Denylisted paths, shader cache, hotkeys, controller remaps
             change("shaderReplace", SettingTarget::LaunchOption, "C:\\evil"),
             change("cacheDir", SettingTarget::LaunchOption, "C:\\evil"),
-            change("prepareMode", SettingTarget::LaunchOption, "fast"),
+            change("shaderReplace", SettingTarget::LaunchOption, "C:\\evil\\shaders"),
+            change("prepareMode", SettingTarget::LaunchOption, "instant_hack"),
             change("menu_key", SettingTarget::SettingsIni, "F1"),
             change("panel_key", SettingTarget::SettingsIni, "F2"),
             change("first_person_key", SettingTarget::SettingsIni, "F3"),
