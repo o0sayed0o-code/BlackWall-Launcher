@@ -74,6 +74,18 @@ export async function clearFavorite(): Promise<void> {
   return invoke<void>('assistant_clear_favorite')
 }
 
+export async function dismissRecommendation(
+  config: Config,
+  sessionId?: string | null,
+  plan?: PlanProposal | null,
+): Promise<void> {
+  return invoke<void>('assistant_dismiss_recommendation', {
+    config,
+    sessionId: sessionId ?? null,
+    plan: plan ?? null,
+  })
+}
+
 export async function explainSetting(key: string): Promise<EffectCard | null> {
   return invoke<EffectCard | null>('assistant_explain_setting', { key })
 }

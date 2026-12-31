@@ -88,10 +88,30 @@ export function renderSessionMetricsStrip(session: SessionRecord): string {
   </div>`
 }
 
-export function renderTrialComparisonBanner(plan: PlanProposal, busy: boolean): string {
+export function renderTrialComparisonBanner(
+  plan: PlanProposal,
+  busy: boolean,
+  scope: 'drawer' | 'modal' = 'drawer',
+): string {
   const cmp = plan.trialComparison
   if (!cmp || cmp.verdict === 'matches_favorite') return ''
   const ar = isAr()
+  const fav = aiStore.overview?.favorite
+  const favDiffMap = new Map((fav?.diffsFromCurrent ?? []).map(d => [d.key, d.favoriteValue]))
+
+  const comparingProposal = plan.changes.length > 0
+  const compareRows: { label: string; favVal: string; otherVal: string }[] = comparingProposal
+    ? plan.changes.map(ch => ({
+        label: ch.label,
+        favVal: favDiffMap.get(ch.key) ?? ch.from,
+        otherVal: ch.to,
+      }))
+    : (fav && !fav.matchesCurrent ? (fav.diffsFromCurrent ?? []) : []).map(d => ({
+        label: d.label,
+        favVal: d.favoriteValue,
+        otherVal: d.currentValue,
+      }))
+
   const cls = cmp.verdict === 'worse_than_favorite'
     ? 'is-worse'
     : cmp.verdict === 'better_than_favorite'
@@ -103,15 +123,41 @@ export function renderTrialComparisonBanner(plan: PlanProposal, busy: boolean): 
   const trialFps = cmp.trialAvgFps != null || cmp.trialP50Fps != null
     ? `🧪 ${ar ? 'التجربة' : 'Trial'}: ${(cmp.trialAvgFps ?? cmp.trialP50Fps ?? 0).toFixed(1)} FPS${cmp.trialP1LowFps != null ? ` (1% Low ${cmp.trialP1LowFps.toFixed(1)})` : ''}`
     : ''
+
+  const compareTableHtml = aiStore.favCompareOpen && compareRows.length > 0
+    ? `<div class="bw-ai-fav-compare-wrap">
+        <table class="bw-ai-fav-compare-table">
+          <thead>
+            <tr>
+              <th>${aiEsc('compareColSetting')}</th>
+              <th>${aiEsc('colFavorite')}</th>
+              <th>${comparingProposal ? aiEsc('colProposal') : aiEsc('colCurrent')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${compareRows.map(r => `<tr>
+              <td>${esc(r.label)}</td>
+              <td class="bw-ai-fav-val" dir="ltr">${esc(r.favVal)}</td>
+              <td class="bw-ai-prop-val" dir="ltr">${esc(r.otherVal)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`
+    : ''
+
   return `<div class="bw-ai-trial-banner ${cls}">
     <div class="bw-ai-trial-title">${cmp.verdict === 'worse_than_favorite' ? '⚠ ' : cmp.verdict === 'better_than_favorite' ? '🏆 ' : '🧪 '}${esc(ar ? cmp.headlineAr : cmp.headlineEn)}</div>
     <p class="bw-ai-diff-reason">${esc(ar ? cmp.detailAr : cmp.detailEn)}</p>
     ${trialFps ? `<div class="bw-ai-trial-metrics"><span dir="ltr">${favFps}</span><span>vs</span><span dir="ltr">${trialFps}</span></div>` : ''}
-    ${(cmp.suggestRestoreFavorite || cmp.suggestPromoteFavorite) ? `
-      <div class="bw-ai-actions-row">
-        ${cmp.suggestRestoreFavorite ? `<button type="button" class="btn sm ${cmp.verdict === 'worse_than_favorite' ? 'primary' : ''}" data-ai-action="restore-favorite"${busy ? ' disabled' : ''}>↩ ${busy && aiStore.busyAction === 'restore-fav' ? aiEsc('restoringFavorite') : aiEsc('restoreFavoriteBtn')}</button>` : ''}
-        ${cmp.suggestPromoteFavorite ? `<button type="button" class="btn sm primary" data-ai-action="pin-favorite"${busy ? ' disabled' : ''}>★ ${busy && aiStore.busyAction === 'pin-fav' ? aiEsc('pinningFavorite') : aiEsc('updateFavoriteBtn')}</button>` : ''}
-      </div>` : ''}
+    ${compareTableHtml}
+    <div class="bw-ai-actions-row">
+      ${compareRows.length > 0 ? `<button type="button" class="btn sm" data-ai-action="toggle-fav-compare">⇄ ${aiStore.favCompareOpen ? aiEsc('hideFavCompareBtn') : (comparingProposal ? aiEsc('compareFavProposalBtn') : aiEsc('compareFavCurrentBtn'))}</button>` : ''}
+      ${cmp.suggestRestoreFavorite ? `<button type="button" class="btn sm ${cmp.verdict === 'worse_than_favorite' ? 'primary' : ''}" data-ai-action="restore-favorite"${busy ? ' disabled' : ''}>↩ ${busy && aiStore.busyAction === 'restore-fav' ? aiEsc('restoringFavorite') : aiEsc('restoreFavoriteBtn')}</button>` : ''}
+      ${cmp.suggestPromoteFavorite ? `<button type="button" class="btn sm primary" data-ai-action="pin-favorite"${busy ? ' disabled' : ''}>★ ${busy && aiStore.busyAction === 'pin-fav' ? aiEsc('pinningFavorite') : aiEsc('updateFavoriteBtn')}</button>` : ''}
+      ${comparingProposal && !cmp.suggestRestoreFavorite ? `
+        <button type="button" class="btn sm primary" data-ai-action="keep-favorite" data-ai-scope="${scope}"${busy ? ' disabled' : ''}>★ ${aiEsc('keepFavoriteBtn')}</button>
+        <button type="button" class="btn sm" data-ai-action="${scope === 'modal' ? 'apply-modal-all' : 'apply-drawer-all'}"${busy ? ' disabled' : ''}>🧪 ${aiEsc('tryProposalBtn')}</button>` : ''}
+    </div>
   </div>`
 }
 
@@ -162,7 +208,7 @@ export function renderRecommendModal(): string {
       <div class="bw-ai-modal-body">
         ${aiStore.banner ? `<div class="bw-ai-banner ${aiStore.banner.kind}">${esc(aiStore.banner.text)}</div>` : ''}
         ${renderSessionMetricsStrip(session)}
-        ${plan ? renderTrialComparisonBanner(plan, busy) : ''}
+        ${plan ? renderTrialComparisonBanner(plan, busy, 'modal') : ''}
 
         <div class="bw-ai-card">
           <div class="bw-ai-card-head">
@@ -212,7 +258,7 @@ export function renderRecommendModal(): string {
             <button type="button" class="btn sm" data-ai-action="undo-last"${busy ? ' disabled' : ''}>
               ${busy && aiStore.busyAction === 'undo' ? aiEsc('undoing') : aiEsc('undoLast')}
             </button>` : ''}
-          <button type="button" class="btn sm ghost" data-ai-action="close-recommend">${aiEsc('dismiss')}</button>
+          <button type="button" class="btn sm ghost" data-ai-action="dismiss-recommend">${aiEsc('dismiss')}</button>
         </div>
       </div>
     </div>

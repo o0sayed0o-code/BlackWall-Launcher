@@ -1110,3 +1110,47 @@ html[dir="rtl"] .bw-ai-msg {
   font-size: 11.5px;
   color: var(--fg-muted);
 }
+
+.bw-ai-fav-compare-wrap {
+  margin-top: 4px;
+  border-radius: var(--radius-xs, 6px);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.bw-ai-fav-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+}
+
+.bw-ai-fav-compare-table th,
+.bw-ai-fav-compare-table td {
+  padding: 6px 8px;
+  text-align: start;
+  border-bottom: 1px solid var(--border);
+}
+
+.bw-ai-fav-compare-table th {
+  font-weight: 700;
+  color: var(--fg-muted);
+  background: var(--surface);
+  font-size: 11px;
+}
+
+.bw-ai-fav-compare-table tr:last-child td {
+  border-bottom: none;
+}
+
+.bw-ai-fav-val {
+  color: #f5b942;
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+}
+
+.bw-ai-prop-val {
+  color: var(--accent);
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+}

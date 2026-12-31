@@ -85,6 +85,9 @@ class AssistantStore {
   compareSelectedKeys = new Set<string>()
   compareAsNewProfile = true
 
+  // Inline ★ Favorite vs AI Proposal comparison toggle (zero clutter!)
+  favCompareOpen = false
+
   setProposal(proposal: PlanProposal | null): void {
     this.proposal = proposal
     this.selectedKeys = new Set(proposal ? proposal.changes.map(c => c.key) : [])

@@ -17,9 +17,10 @@ use crate::{
 };
 
 use super::{
-    contracts::{Goal, RuntimeCaps, SettingChange, SettingTarget, TUNABLE_SETTINGS_KEYS},
+    contracts::{Goal, PlanProposal, RuntimeCaps, SettingChange, SettingTarget, TUNABLE_SETTINGS_KEYS},
+    kb::knowledge_base,
     profile::classify_device,
-    session_store::SessionRecord,
+    session_store::{self, SessionRecord},
     validator::{current_value, validate_changes},
 };
 
@@ -129,6 +130,15 @@ pub struct FavoriteProfile {
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct FavoriteDiffRow {
+    pub key: String,
+    pub label: String,
+    pub favorite_value: String,
+    pub current_value: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct FavoriteSummary {
     pub id: String,
     pub label: String,
@@ -138,6 +148,7 @@ pub struct FavoriteSummary {
     pub highlights: Vec<String>,
     pub matches_current: bool,
     pub diff_count_from_current: usize,
+    pub diffs_from_current: Vec<FavoriteDiffRow>,
 }
 
 fn assistant_dir(base: &Path) -> PathBuf {
@@ -177,21 +188,28 @@ pub fn clear_favorite(base: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Counts how many core tunable graphics settings differ between the pinned ★ Favorite
+/// Lists exact tunable graphics/launch differences between the pinned ★ Favorite
 /// and the currently active `(config, values)` state.
-pub fn favorite_diff_count(
+pub fn favorite_diffs_from_current(
     fav: &FavoriteProfile,
     current_config: &Config,
     current_values: &Values,
-) -> usize {
+) -> Vec<FavoriteDiffRow> {
     let mut fav_cfg = current_config.clone();
     fav_cfg.launch = fav.launch.clone();
-    let mut diffs = 0usize;
+    let kb = knowledge_base();
+    let mut rows = Vec::new();
     for &key in TUNABLE_SETTINGS_KEYS {
         let a = current_value(&fav_cfg, &fav.settings, key, SettingTarget::SettingsIni);
         let b = current_value(current_config, current_values, key, SettingTarget::SettingsIni);
         if a != b {
-            diffs += 1;
+            let label = kb.card(key).map_or_else(|| key.to_owned(), |c| c.label.clone());
+            rows.push(FavoriteDiffRow {
+                key: key.to_owned(),
+                label,
+                favorite_value: a,
+                current_value: b,
+            });
         }
     }
     for &key in &[
@@ -205,10 +223,24 @@ pub fn favorite_diff_count(
         let a = current_value(&fav_cfg, &fav.settings, key, SettingTarget::LaunchOption);
         let b = current_value(current_config, current_values, key, SettingTarget::LaunchOption);
         if a != b {
-            diffs += 1;
+            let label = kb.card(key).map_or_else(|| key.to_owned(), |c| c.label.clone());
+            rows.push(FavoriteDiffRow {
+                key: key.to_owned(),
+                label,
+                favorite_value: a,
+                current_value: b,
+            });
         }
     }
-    diffs
+    rows
+}
+
+pub fn favorite_diff_count(
+    fav: &FavoriteProfile,
+    current_config: &Config,
+    current_values: &Values,
+) -> usize {
+    favorite_diffs_from_current(fav, current_config, current_values).len()
 }
 
 pub fn favorite_matches_current(
@@ -247,7 +279,8 @@ pub fn summarize_favorite(
         highlights.push(format!("Crowd {crowd}"));
     }
 
-    let diff_count = favorite_diff_count(fav, current_config, current_values);
+    let diffs_from_current = favorite_diffs_from_current(fav, current_config, current_values);
+    let diff_count = diffs_from_current.len();
     FavoriteSummary {
         id: fav.id.clone(),
         label: fav.label.clone(),
@@ -257,6 +290,7 @@ pub fn summarize_favorite(
         highlights,
         matches_current: diff_count == 0,
         diff_count_from_current: diff_count,
+        diffs_from_current,
     }
 }
 
@@ -401,6 +435,52 @@ pub fn restore_favorite(
         values: restored_values,
         can_undo: !stack.is_empty(),
     })
+}
+
+/// Records that the user dismissed / declined a trial recommendation to stay on their
+/// preferred (★ Favorite) setup, so the assistant stops repeating those exact trial
+/// changes during healthy runs while still alerting on any real future hazard.
+pub fn record_dismiss_recommendation(
+    base: &Path,
+    config: &Config,
+    session_id: Option<&str>,
+    plan: Option<&PlanProposal>,
+) -> Result<()> {
+    let mut resolved_plan = plan.cloned();
+    if let Some(sid) = session_id {
+        if let Ok(Some(rec)) = session_store::mark_session_dismissed(base, sid)
+            && resolved_plan.is_none()
+        {
+            resolved_plan = rec.recommended_plan;
+        }
+    }
+    let Some(p) = resolved_plan else {
+        return Ok(());
+    };
+    if p.changes.is_empty() {
+        return Ok(());
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let summary: Vec<String> = p
+        .changes
+        .iter()
+        .map(|c| format!("{}: {} -> {}", c.key, c.from, c.to))
+        .collect();
+    append_audit(
+        base,
+        AuditEntry {
+            id: format!("dismiss-{now}"),
+            timestamp: now,
+            action: "dismiss_trial".into(),
+            plan_id: p.plan_id,
+            goal: p.goal,
+            profile_name: config.active_profile.clone(),
+            change_count: summary.len(),
+            summary,
+        },
+    )
 }
 
 pub fn load_undo_stack(base: &Path) -> Vec<UndoSnapshot> {

@@ -462,6 +462,13 @@ export interface FavoriteMetrics {
   pipelineStalls?: number | null
 }
 
+export interface FavoriteDiffRow {
+  key: string
+  label: string
+  favoriteValue: string
+  currentValue: string
+}
+
 export interface FavoriteSummary {
   id: string
   label: string
@@ -471,6 +478,7 @@ export interface FavoriteSummary {
   highlights: string[]
   matchesCurrent: boolean
   diffCountFromCurrent: number
+  diffsFromCurrent?: FavoriteDiffRow[]
 }
 
 export interface AssistantOverview {

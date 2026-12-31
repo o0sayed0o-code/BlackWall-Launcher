@@ -68,6 +68,26 @@ pub fn clear_sessions(base: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Marks a recorded session's recommendation as dismissed by the user.
+pub fn mark_session_dismissed(base: &Path, session_id: &str) -> Result<Option<SessionRecord>> {
+    let mut list = load_sessions(base);
+    let mut matched = None;
+    for s in &mut list {
+        if s.id == session_id {
+            s.dismissed = true;
+            matched = Some(s.clone());
+            break;
+        }
+    }
+    if matched.is_some() {
+        let dir = base.join("assistant");
+        fs::create_dir_all(&dir)?;
+        let bytes = serde_json::to_vec_pretty(&list)?;
+        settings::atomic_write(&sessions_path(base), &bytes)?;
+    }
+    Ok(matched)
+}
+
 /// Privacy kill-switch: deletes all assistant state (sessions, undo stack, audit log, favorite).
 pub fn clear_all_assistant_data(base: &Path) -> Result<()> {
     let dir = base.join("assistant");

@@ -315,6 +315,21 @@ pub fn assistant_clear_favorite(state: State<'_, Launcher>) -> Reply<()> {
 }
 
 #[tauri::command]
+pub fn assistant_dismiss_recommendation(
+    state: State<'_, Launcher>,
+    config: Config,
+    session_id: Option<String>,
+    plan: Option<PlanProposal>,
+) -> Reply<()> {
+    reply(apply::record_dismiss_recommendation(
+        &state.base,
+        &config,
+        session_id.as_deref(),
+        plan.as_ref(),
+    ))
+}
+
+#[tauri::command]
 pub fn assistant_explain_setting(key: String) -> Option<EffectCard> {
     knowledge_base().card(&key).cloned()
 }

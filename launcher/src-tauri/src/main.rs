@@ -1161,6 +1161,7 @@ fn main() {
             assistant::assistant_pin_favorite,
             assistant::assistant_restore_favorite,
             assistant::assistant_clear_favorite,
+            assistant::assistant_dismiss_recommendation,
             assistant::assistant_explain_setting,
             assistant::assistant_chat,
             assistant::assistant_download_model,

@@ -10,6 +10,7 @@ import {
   clearFavorite,
   clearSessions,
   compareProfiles,
+  dismissRecommendation,
   downloadModel,
   downloadSidecar,
   fetchAssistantOverview,
@@ -306,6 +307,25 @@ async function runRestoreFavorite(): Promise<void> {
   }
 }
 
+async function runDismissKeepFavorite(scope: 'drawer' | 'modal', closeModal = false): Promise<void> {
+  if (!state.config) return
+  const session = scope === 'modal' ? aiStore.recommendSession : null
+  const plan = scope === 'modal' ? session?.recommendedPlan ?? null : aiStore.proposal
+  if (closeModal) {
+    aiStore.recommendOpen = false
+  }
+  aiStore.favCompareOpen = false
+  if (plan && plan.changes.length > 0) {
+    await dismissRecommendation(state.config, session?.id ?? null, plan).catch(() => undefined)
+    if (!closeModal) {
+      aiStore.banner = { text: aiStr('keptFavoriteToast'), kind: 'ok' }
+      const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
+      if (updated) aiStore.setProposal(updated)
+    }
+  }
+  refreshAssistantUi()
+}
+
 async function runClearFavorite(): Promise<void> {
   if (!state.config) return
   aiStore.busyAction = 'clear-fav'
@@ -375,8 +395,21 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
         break
       case 'close-recommend':
         aiStore.recommendOpen = false
+        aiStore.favCompareOpen = false
         refreshAssistantUi()
         break
+      case 'dismiss-recommend':
+        await runDismissKeepFavorite('modal', true)
+        break
+      case 'toggle-fav-compare':
+        aiStore.favCompareOpen = !aiStore.favCompareOpen
+        refreshAssistantUi()
+        break
+      case 'keep-favorite': {
+        const scope = actionEl.dataset.aiScope === 'modal' ? 'modal' : 'drawer'
+        await runDismissKeepFavorite(scope, scope === 'modal')
+        break
+      }
       case 'open-compare':
         await runCompare()
         break

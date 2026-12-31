@@ -1139,13 +1139,22 @@ fn build_changes_for_goal(
         perf_stressed,
         vram_critical || gpu_hang,
     );
+    let severe_fps_collapse_vs_favorite = input
+        .favorite
+        .and_then(|f| f.metrics.p50_fps.or(f.metrics.avg_fps))
+        .zip(input.session_metrics.and_then(|m| m.p50_fps.or(m.avg_fps)))
+        .is_some_and(|(fav_fps, cur_fps)| {
+            fav_fps >= 12.0 && cur_fps < fav_fps * 0.75 && (fav_fps - cur_fps) >= 4.0
+        });
+    let real_hazard = vram_pressure || vram_critical || gpu_hang || severe_fps_collapse_vs_favorite;
+
     let undo_suppressed = apply_undo_and_quality_guard(
         &mut target_changes,
         input.recent_audit,
         input.recent_sessions,
         input.session_metrics,
         explicit_goal_request,
-        vram_pressure || vram_critical || gpu_hang,
+        real_hazard,
     );
 
     // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 render/in-game changes!) ---
@@ -1186,7 +1195,7 @@ fn build_changes_for_goal(
             input.recent_sessions,
             input.session_metrics,
             explicit_goal_request,
-            vram_pressure || vram_critical || gpu_hang,
+            real_hazard,
         );
 
         // If every safe lever is genuinely already at its recommended floor, be transparent!
@@ -1200,13 +1209,23 @@ fn build_changes_for_goal(
             });
         }
     } else if undo_suppressed && undone_blocked_before > target_changes.len() {
-        advisories.push(Advisory {
-            id: "undo_respected".into(),
-            severity: Severity::Info,
-            text_en: "Respected your recent Undo — skipped re-applying quality downgrades you rejected while VRAM remains safe (< 88%). Choose a goal preset explicitly anytime if you want a new plan.".into(),
-            text_ar: "تم احترام تراجعك (Undo) الأخير — تجنّب المساعد إعادة اقتراح تخفيض الجودة الذي رفضته ما دامت ذاكرة VRAM آمنة (< 88%). يمكنك اختيار هدف جديد صراحةً في أي وقت.".into(),
-            mod_name: None,
-        });
+        if input.favorite.is_some() && target_changes.is_empty() {
+            advisories.push(Advisory {
+                id: "favorite_preference_kept".into(),
+                severity: Severity::Info,
+                text_en: "Keeping your ★ Favorite setup as preferred — skipped repeating trial changes you declined while VRAM and performance remain healthy. Live monitoring stays active and will alert you immediately if any real issue appears.".into(),
+                text_ar: "تم احترام بقائك على تعديلك المفضّل ★ — تجنّب المساعد تكرار التعديلات التجريبية التي رفضتها أو تجاهلتها ما دامت الذاكرة والأداء مستقرين. المراقبة نشطة دائماً وستنبهك فوراً عند رصد أي مشكلة حقيقية.".into(),
+                mod_name: None,
+            });
+        } else {
+            advisories.push(Advisory {
+                id: "undo_respected".into(),
+                severity: Severity::Info,
+                text_en: "Respected your recent Undo — skipped re-applying quality downgrades you rejected while VRAM remains safe (< 88%). Choose a goal preset explicitly anytime if you want a new plan.".into(),
+                text_ar: "تم احترام تراجعك (Undo) الأخير — تجنّب المساعد إعادة اقتراح تخفيض الجودة الذي رفضته ما دامت ذاكرة VRAM آمنة (< 88%). يمكنك اختيار هدف جديد صراحةً في أي وقت.".into(),
+                mod_name: None,
+            });
+        }
     }
 
     // Keep plan compact and prioritized (<= MAX_CHANGES_PER_PLAN)
@@ -1506,6 +1525,7 @@ fn apply_undo_and_quality_guard(
     let window_start = recent_audit.len().saturating_sub(15);
     let mut undone_transitions: Vec<(String, String, String)> = Vec::new();
     let mut latest_undo_pair: Option<(u64, u64)> = None;
+    let mut last_active_apply: Option<&AuditEntry> = None;
 
     for entry in &recent_audit[window_start..] {
         match entry.action.as_str() {
@@ -1513,6 +1533,9 @@ fn apply_undo_and_quality_guard(
                 // Only clear an undone transition if the player later explicitly re-applied that exact transition.
                 let applied = parse_audit_transitions(entry);
                 undone_transitions.retain(|t| !applied.iter().any(|a| a == t));
+                if audit_entry_touches_render_setting(entry) {
+                    last_active_apply = Some(entry);
+                }
             }
             "undo" => {
                 let target_snap_id = entry.id.strip_prefix("undo-").unwrap_or("");
@@ -1528,11 +1551,34 @@ fn apply_undo_and_quality_guard(
                     }
                     latest_undo_pair = Some((undone_apply.timestamp, entry.timestamp));
                 }
+                last_active_apply = None;
+            }
+            "restore_favorite" => {
+                // Returning from a trial to ★ Favorite teaches the assistant that those trial
+                // transitions were rejected, unless a real hazard arises later.
+                if let Some(trial_apply) = last_active_apply.take() {
+                    for tr in parse_audit_transitions(trial_apply) {
+                        if !undone_transitions.contains(&tr) {
+                            undone_transitions.push(tr);
+                        }
+                    }
+                    latest_undo_pair = Some((trial_apply.timestamp, entry.timestamp));
+                }
+            }
+            "dismiss_trial" => {
+                // Dismissing a post-session trial recommendation signals preference to stay on
+                // ★ Favorite / current settings during healthy runs (while monitoring stays active).
+                for tr in parse_audit_transitions(entry) {
+                    if !undone_transitions.contains(&tr) {
+                        undone_transitions.push(tr);
+                    }
+                }
             }
             "favorite_pin" => {
                 // Pinning a brand-new Favorite establishes a clean baseline.
                 undone_transitions.clear();
                 latest_undo_pair = None;
+                last_active_apply = None;
             }
             _ => {}
         }
@@ -3452,5 +3498,206 @@ mod tests {
         let cmp_better = better_plan.trial_comparison.expect("better comparison");
         assert_eq!(cmp_better.verdict, "better_than_favorite");
         assert!(cmp_better.suggest_promote_favorite);
+    }
+
+    #[test]
+    fn restore_favorite_and_dismiss_trial_remember_preference_until_real_hazard_occurs() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let mut cfg = Config::default();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+        cfg.launch.background_cleaner = true;
+        cfg.launch.prepare_mode = "balanced".into();
+        cfg.launch.preload_no_depth_mode = "drawn".into();
+        cfg.launch.lazy_pipelines = true;
+        cfg.launch.allow_tearing = true;
+        cfg.launch.vsync = false;
+        cfg.launch.async_compute = true;
+        cfg.launch.rain_fix = true;
+
+        let fav_values = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("upscaler_sharpening".into(), "0.3".into()),
+            ("frame_rate".into(), "40".into()),
+            ("draw_scale".into(), "70%".into()),
+            ("crowd_density".into(), "50%".into()),
+            ("traffic_density".into(), "50%".into()),
+            ("perf_alerts".into(), "auto".into()),
+        ]);
+        let fav = FavoriteProfile {
+            id: "fav-0744".into(),
+            label: "AI Tuned (07:44)".into(),
+            pinned_at: 1798692272,
+            profile_name: "AI Tuned".into(),
+            launch: cfg.launch.clone(),
+            settings: fav_values.clone(),
+            metrics: super::super::apply::FavoriteMetrics {
+                session_id: Some("session-1798692196".into()),
+                avg_fps: Some(17.7),
+                p50_fps: Some(17.1),
+                p1_low_fps: Some(9.4),
+                vram_peak_mb: Some(8137),
+                vram_budget_mb: Some(10247),
+                pipeline_stalls: Some(21),
+            },
+            source_snapshot_id: None,
+        };
+
+        // Case 1: User tried Performance/60% and clicked Restore ★ Favorite -> healthy session must NOT re-nag!
+        let audit_restore = vec![
+            AuditEntry {
+                id: "snap-trial".into(),
+                timestamp: 2000,
+                action: "apply".into(),
+                plan_id: "bw-handheld-trial".into(),
+                goal: Goal::Handheld,
+                profile_name: "AI Tuned".into(),
+                change_count: 5,
+                summary: vec![
+                    "upscaler_mode: balanced -> performance".into(),
+                    "frame_rate: 40 -> 30".into(),
+                    "draw_scale: 70% -> 60%".into(),
+                    "crowd_density: 50% -> 40%".into(),
+                    "traffic_density: 50% -> 40%".into(),
+                ],
+            },
+            AuditEntry {
+                id: "restore-fav-0744".into(),
+                timestamp: 2500,
+                action: "restore_favorite".into(),
+                plan_id: "fav-0744".into(),
+                goal: Goal::Balanced,
+                profile_name: "AI Tuned".into(),
+                change_count: 0,
+                summary: vec!["Restored ★ Favorite: AI Tuned (07:44)".into()],
+            },
+        ];
+        let healthy_metrics = SessionMetrics {
+            duration_secs: 153,
+            avg_fps: Some(17.1),
+            p50_fps: Some(16.9),
+            p1_low_fps: Some(11.1),
+            vram_peak_mb: Some(7983),
+            vram_budget_mb: Some(9992),
+            gameplay_windows: 18,
+            ..Default::default()
+        };
+        let gpu_finding = vec![Finding {
+            id: "gpu_bound".into(),
+            severity: Severity::Warn,
+            confidence: 0.9,
+            title_en: "GPU limited".into(),
+            title_ar: "محدود بالكرت".into(),
+            detail_en: "Median 16.9 FPS".into(),
+            detail_ar: "الوسيط 16.9".into(),
+            evidence: vec![],
+            related_settings: vec!["upscaler_mode".into(), "draw_scale".into()],
+            mod_name: None,
+            session_id: Some("s-healthy".into()),
+        }];
+
+        let quiet_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 9992,
+            observed_vram_peak_mb: Some(7983),
+            config: &cfg,
+            values: &fav_values,
+            goal: Goal::Handheld,
+            findings: &gpu_finding,
+            session_metrics: Some(&healthy_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &audit_restore,
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(2700),
+            favorite: Some(&fav),
+        })
+        .expect("quiet plan after restore_favorite");
+        assert!(
+            quiet_plan.changes.is_empty(),
+            "Must NOT re-propose trial changes after Restore ★ Favorite in a healthy run: {:?}",
+            quiet_plan.changes
+        );
+        assert!(
+            quiet_plan.advisories.iter().any(|a| a.id == "favorite_preference_kept"),
+            "Expected favorite_preference_kept advisory"
+        );
+
+        // Case 2: User clicked Dismiss on a trial proposal -> also respected in healthy run!
+        let audit_dismiss = vec![AuditEntry {
+            id: "dismiss-3000".into(),
+            timestamp: 3000,
+            action: "dismiss_trial".into(),
+            plan_id: "bw-handheld-trial".into(),
+            goal: Goal::Handheld,
+            profile_name: "AI Tuned".into(),
+            change_count: 5,
+            summary: vec![
+                "upscaler_mode: balanced -> performance".into(),
+                "frame_rate: 40 -> 30".into(),
+                "draw_scale: 70% -> 60%".into(),
+                "crowd_density: 50% -> 40%".into(),
+                "traffic_density: 50% -> 40%".into(),
+            ],
+        }];
+        let dismissed_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 9992,
+            observed_vram_peak_mb: Some(7983),
+            config: &cfg,
+            values: &fav_values,
+            goal: Goal::Handheld,
+            findings: &gpu_finding,
+            session_metrics: Some(&healthy_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &audit_dismiss,
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(3200),
+            favorite: Some(&fav),
+        })
+        .expect("plan after dismiss_trial");
+        assert!(
+            dismissed_plan.changes.is_empty(),
+            "Must respect Dismiss on declined trial changes while healthy"
+        );
+
+        // Case 3: Real hazard occurs later (severe FPS collapse to 10.5 FPS or VRAM pressure >= 95%) ->
+        // Assistant MUST wake up and propose help immediately!
+        let hazard_metrics = SessionMetrics {
+            duration_secs: 200,
+            avg_fps: Some(10.5),
+            p50_fps: Some(10.5),
+            p1_low_fps: Some(4.2),
+            vram_peak_mb: Some(9600),
+            vram_budget_mb: Some(9992),
+            gameplay_windows: 25,
+            ..Default::default()
+        };
+        let hazard_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 9992,
+            observed_vram_peak_mb: Some(9600),
+            config: &cfg,
+            values: &fav_values,
+            goal: Goal::Handheld,
+            findings: &gpu_finding,
+            session_metrics: Some(&hazard_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &audit_dismiss,
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(3500),
+            favorite: Some(&fav),
+        })
+        .expect("hazard plan");
+        assert!(
+            !hazard_plan.changes.is_empty(),
+            "Assistant MUST wake up and propose fixes when real VRAM/FPS hazard occurs!"
+        );
     }
 }

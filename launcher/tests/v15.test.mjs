@@ -40,6 +40,7 @@ const { renderV15SpeedBoostSection, v15State } = await import('../src/v15-boost.
 const { renderModHotkeyHelpStrip, renderModRowHotkeys } = await import('../src/mods-hotkeys.ts')
 const { renderModDetailPanel } = await import('../src/mods-catalog.ts')
 const { renderTrialComparisonBanner } = await import('../src/assistant/recommend.ts')
+const { aiStore } = await import('../src/assistant/store.ts')
 const { aiStr } = await import('../src/assistant/copy.ts')
 
 test('What’s New modal gates once per v1.5.0 update and stays hidden during first run or once dismissed', () => {
@@ -252,6 +253,29 @@ test('Favorite Anchor & Experimental Trial comparison banner renders restore/pro
     assert.ok(betterHtml.includes('is-better'))
     assert.ok(betterHtml.includes('data-ai-action="pin-favorite"'))
     assert.ok(betterHtml.includes('data-ai-action="restore-favorite"'))
+
+    // Inline ★ Favorite vs 🧪 AI Proposal comparison table
+    aiStore.favCompareOpen = true
+    const proposalPlan = {
+      ...basePlan,
+      changes: [
+        { key: 'upscaler_mode', label: 'Upscaler mode', target: 'settings-ini', from: 'balanced', to: 'performance', reasonId: 'gpu', reasonEn: '', reasonAr: '', effect: { fps: 1, vram: 0, cpu: 0, quality: -1, latency: 0 }, requiresRestart: false, risk: 'safe' },
+      ],
+      trialComparison: {
+        ...basePlan.trialComparison,
+        verdict: 'experimental',
+        suggestRestoreFavorite: false,
+        suggestPromoteFavorite: false,
+      },
+    }
+    const cmpHtml = renderTrialComparisonBanner(proposalPlan, false, 'drawer')
+    assert.ok(cmpHtml.includes('bw-ai-fav-compare-table'))
+    assert.ok(cmpHtml.includes('balanced'))
+    assert.ok(cmpHtml.includes('performance'))
+    assert.ok(cmpHtml.includes('data-ai-action="toggle-fav-compare"'))
+    assert.ok(cmpHtml.includes('data-ai-action="keep-favorite"'))
+    assert.ok(cmpHtml.includes('data-ai-action="apply-drawer-all"'))
+    aiStore.favCompareOpen = false
   }
   await setLanguage('en', null)
 })

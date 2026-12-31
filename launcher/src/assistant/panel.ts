@@ -106,7 +106,7 @@ function renderOptimizeTab(): string {
         </div>
         <span class="bw-ai-pill">${aiEsc('confidenceLabel', Math.round(plan.confidence * 100))} · ${esc(riskText(plan.risk))}</span>
       </div>
-      ${renderTrialComparisonBanner(plan, busy)}
+      ${renderTrialComparisonBanner(plan, busy, 'drawer')}
       ${renderVramBar(plan)}
       ${renderDiffChecklist(plan, aiStore.selectedKeys, 'drawer', latestSessionFindings > 0)}
       ${plan.changes.length > 0 ? `
