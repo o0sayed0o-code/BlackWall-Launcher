@@ -354,6 +354,34 @@ pub struct Advisory {
     pub mod_name: Option<String>,
 }
 
+/// Deterministic comparison between an active/proposed trial and the user's pinned ★ Favorite baseline.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialComparison {
+    /// `"experimental"`, `"worse_than_favorite"`, `"better_than_favorite"`, or `"matches_favorite"`.
+    pub verdict: String,
+    pub favorite_label: String,
+    pub favorite_pinned_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favorite_avg_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favorite_p50_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favorite_p1_low_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_avg_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_p50_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_p1_low_fps: Option<f32>,
+    pub headline_en: String,
+    pub headline_ar: String,
+    pub detail_en: String,
+    pub detail_ar: String,
+    pub suggest_restore_favorite: bool,
+    pub suggest_promote_favorite: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanProposal {
@@ -373,6 +401,13 @@ pub struct PlanProposal {
     pub findings_used: Vec<String>,
     pub plan_hash: String,
     pub created_at: u64,
+    /// True when the user has a pinned ★ Favorite profile and this proposal deviates from it
+    /// (badged clearly as "Experimental Trial / للتجربة فقط").
+    #[serde(default)]
+    pub is_experimental_trial: bool,
+    /// Deterministic comparison against the user's pinned ★ Favorite profile (when set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_comparison: Option<TrialComparison>,
 }
 
 /// Persisted user preferences for the Offline AI Assistant (saved in `launcher-config.json`).

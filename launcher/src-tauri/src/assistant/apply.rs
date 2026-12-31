@@ -17,9 +17,10 @@ use crate::{
 };
 
 use super::{
-    contracts::{Goal, RuntimeCaps, SettingChange},
+    contracts::{Goal, RuntimeCaps, SettingChange, SettingTarget, TUNABLE_SETTINGS_KEYS},
     profile::classify_device,
-    validator::validate_changes,
+    session_store::SessionRecord,
+    validator::{current_value, validate_changes},
 };
 
 const MAX_UNDO_STACK: usize = 10;
@@ -90,6 +91,55 @@ pub struct UndoOutcome {
     pub can_undo: bool,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteMetrics {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avg_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p50_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p1_low_fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_peak_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_budget_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline_stalls: Option<u32>,
+}
+
+/// User-scoped pinned ★ Favorite baseline stored at `<base>/assistant/favorite.json`.
+/// Never hardcoded into the binary; created only when the user explicitly pins a favorite.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteProfile {
+    pub id: String,
+    pub label: String,
+    pub pinned_at: u64,
+    pub profile_name: String,
+    pub launch: LaunchOptions,
+    pub settings: Values,
+    #[serde(default)]
+    pub metrics: FavoriteMetrics,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_snapshot_id: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteSummary {
+    pub id: String,
+    pub label: String,
+    pub pinned_at: u64,
+    pub profile_name: String,
+    pub metrics: FavoriteMetrics,
+    pub highlights: Vec<String>,
+    pub matches_current: bool,
+    pub diff_count_from_current: usize,
+}
+
 fn assistant_dir(base: &Path) -> PathBuf {
     base.join("assistant")
 }
@@ -100,6 +150,257 @@ fn undo_path(base: &Path) -> PathBuf {
 
 fn audit_path(base: &Path) -> PathBuf {
     assistant_dir(base).join("audit-log.json")
+}
+
+fn favorite_path(base: &Path) -> PathBuf {
+    assistant_dir(base).join("favorite.json")
+}
+
+pub fn load_favorite(base: &Path) -> Option<FavoriteProfile> {
+    fs::read_to_string(favorite_path(base))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+}
+
+pub fn save_favorite(base: &Path, favorite: &FavoriteProfile) -> Result<()> {
+    let dir = assistant_dir(base);
+    fs::create_dir_all(&dir)?;
+    let bytes = serde_json::to_vec_pretty(favorite)?;
+    settings::atomic_write(&favorite_path(base), &bytes)
+}
+
+pub fn clear_favorite(base: &Path) -> Result<()> {
+    let path = favorite_path(base);
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// Counts how many core tunable graphics settings differ between the pinned ★ Favorite
+/// and the currently active `(config, values)` state.
+pub fn favorite_diff_count(
+    fav: &FavoriteProfile,
+    current_config: &Config,
+    current_values: &Values,
+) -> usize {
+    let mut fav_cfg = current_config.clone();
+    fav_cfg.launch = fav.launch.clone();
+    let mut diffs = 0usize;
+    for &key in TUNABLE_SETTINGS_KEYS {
+        let a = current_value(&fav_cfg, &fav.settings, key, SettingTarget::SettingsIni);
+        let b = current_value(current_config, current_values, key, SettingTarget::SettingsIni);
+        if a != b {
+            diffs += 1;
+        }
+    }
+    for &key in &[
+        "console",
+        "resolution",
+        "dlssPreset",
+        "rrPreset",
+        "dlssInt8",
+        "asyncCompute",
+    ] {
+        let a = current_value(&fav_cfg, &fav.settings, key, SettingTarget::LaunchOption);
+        let b = current_value(current_config, current_values, key, SettingTarget::LaunchOption);
+        if a != b {
+            diffs += 1;
+        }
+    }
+    diffs
+}
+
+pub fn favorite_matches_current(
+    fav: &FavoriteProfile,
+    current_config: &Config,
+    current_values: &Values,
+) -> bool {
+    favorite_diff_count(fav, current_config, current_values) == 0
+}
+
+pub fn summarize_favorite(
+    fav: &FavoriteProfile,
+    current_config: &Config,
+    current_values: &Values,
+) -> FavoriteSummary {
+    let mut fav_cfg = current_config.clone();
+    fav_cfg.launch = fav.launch.clone();
+    let mut highlights = Vec::new();
+    let up = current_value(&fav_cfg, &fav.settings, "upscaler", SettingTarget::SettingsIni);
+    let up_mode = current_value(&fav_cfg, &fav.settings, "upscaler_mode", SettingTarget::SettingsIni);
+    if up != "off" && up != "default" {
+        highlights.push(format!("{} {}", up.to_uppercase(), up_mode));
+    }
+    let draw = current_value(&fav_cfg, &fav.settings, "draw_scale", SettingTarget::SettingsIni);
+    if draw != "default" {
+        highlights.push(format!("Draw {draw}"));
+    }
+    let cap = current_value(&fav_cfg, &fav.settings, "frame_rate", SettingTarget::SettingsIni);
+    if cap != "default" {
+        highlights.push(format!("{cap} FPS cap"));
+    }
+    let tex = current_value(&fav_cfg, &fav.settings, "texture_detail", SettingTarget::SettingsIni);
+    highlights.push(format!("Textures {tex}"));
+    let crowd = current_value(&fav_cfg, &fav.settings, "crowd_density", SettingTarget::SettingsIni);
+    if crowd != "default" {
+        highlights.push(format!("Crowd {crowd}"));
+    }
+
+    let diff_count = favorite_diff_count(fav, current_config, current_values);
+    FavoriteSummary {
+        id: fav.id.clone(),
+        label: fav.label.clone(),
+        pinned_at: fav.pinned_at,
+        profile_name: fav.profile_name.clone(),
+        metrics: fav.metrics.clone(),
+        highlights,
+        matches_current: diff_count == 0,
+        diff_count_from_current: diff_count,
+    }
+}
+
+/// Pins the player's current settings (and optional recorded session metrics) as their ★ Favorite baseline.
+pub fn pin_current_as_favorite(
+    base: &Path,
+    current_config: &Config,
+    current_values: &Values,
+    label: Option<String>,
+    session: Option<&SessionRecord>,
+) -> Result<FavoriteSummary> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let clean_label = label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 60)
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{} ★", current_config.active_profile));
+
+    let metrics = session
+        .map(|s| FavoriteMetrics {
+            session_id: Some(s.id.clone()),
+            avg_fps: s.metrics.avg_fps,
+            p50_fps: s.metrics.p50_fps,
+            p1_low_fps: s.metrics.p1_low_fps,
+            vram_peak_mb: s.metrics.vram_peak_mb,
+            vram_budget_mb: s.metrics.vram_budget_mb,
+            pipeline_stalls: Some(s.metrics.pipeline_stalls),
+        })
+        .unwrap_or_default();
+
+    let fav = FavoriteProfile {
+        id: format!("fav-{now}"),
+        label: clean_label,
+        pinned_at: now,
+        profile_name: current_config.active_profile.clone(),
+        launch: current_config.launch.portable(),
+        settings: current_values.clone(),
+        metrics,
+        source_snapshot_id: None,
+    };
+    save_favorite(base, &fav)?;
+
+    let _ = append_audit(
+        base,
+        AuditEntry {
+            id: fav.id.clone(),
+            timestamp: now,
+            action: "favorite_pin".into(),
+            plan_id: fav.id.clone(),
+            goal: current_config.assistant.default_goal,
+            profile_name: fav.profile_name.clone(),
+            change_count: 0,
+            summary: vec![format!("Pinned Favorite: {}", fav.label)],
+        },
+    );
+
+    Ok(summarize_favorite(&fav, current_config, current_values))
+}
+
+/// Restores the user's pinned ★ Favorite baseline atomically while preserving their current
+/// v1.5.0 booster/cleaner preferences and pushing a reversible snapshot to the Undo stack.
+pub fn restore_favorite(
+    base: &Path,
+    current_config: &Config,
+    current_values: &Values,
+) -> Result<UndoOutcome> {
+    let fav = load_favorite(base).context("No ★ Favorite configuration is pinned yet.")?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+
+    // Save current state to Undo stack first so restoring ★ Favorite is 100% reversible too.
+    let mut stack = load_undo_stack(base);
+    stack.push(UndoSnapshot {
+        id: format!("pre-fav-{now}"),
+        applied_at: now,
+        plan_id: fav.id.clone(),
+        goal: current_config.assistant.default_goal,
+        previous_active_profile: current_config.active_profile.clone(),
+        previous_launch: current_config.launch.clone(),
+        previous_settings: current_values.clone(),
+        created_profile: None,
+        replaced_existing_profile: None,
+        applied_changes: vec![],
+    });
+    if stack.len() > MAX_UNDO_STACK {
+        let excess = stack.len() - MAX_UNDO_STACK;
+        stack.drain(0..excess);
+    }
+
+    let mut restored = current_config.clone();
+    // Restore visual/render launch options from Favorite while keeping current booster/cleaner/path preferences intact!
+    restored.launch.console = fav.launch.console.clone();
+    restored.launch.resolution = fav.launch.resolution.clone();
+    restored.launch.dlss_preset = fav.launch.dlss_preset.clone();
+    restored.launch.rr_preset = fav.launch.rr_preset.clone();
+    restored.launch.dlss_int8 = fav.launch.dlss_int8.clone();
+    restored.launch.async_compute = fav.launch.async_compute;
+    restored.launch.allow_tearing = fav.launch.allow_tearing;
+    restored.launch.vsync = fav.launch.vsync;
+    restored.launch.defer_lists = fav.launch.defer_lists.clone();
+    restored.launch.prelude_uploads = fav.launch.prelude_uploads.clone();
+    restored.launch.rain_fix = fav.launch.rain_fix;
+
+    let restored_values = if restored.paths.data_dir.is_absolute() {
+        let path = settings::path(&restored.paths.data_dir);
+        let current_text = settings::read_optional(&path)?;
+        let rewritten = settings::apply_profile(&current_text, &fav.settings)?;
+        settings::atomic_write(&path, rewritten.as_bytes())
+            .context("Restoring settings.ini from ★ Favorite")?;
+        settings::parse(&rewritten)
+    } else {
+        fav.settings.clone()
+    };
+
+    restored
+        .save(base)
+        .context("Saving launcher-config.json after restoring ★ Favorite")?;
+    save_undo_stack(base, &stack)?;
+
+    let _ = append_audit(
+        base,
+        AuditEntry {
+            id: format!("restore-{}", fav.id),
+            timestamp: now,
+            action: "restore_favorite".into(),
+            plan_id: fav.id.clone(),
+            goal: current_config.assistant.default_goal,
+            profile_name: restored.active_profile.clone(),
+            change_count: 0,
+            summary: vec![format!("Restored ★ Favorite: {}", fav.label)],
+        },
+    );
+
+    Ok(UndoOutcome {
+        restored_snapshot_id: fav.id,
+        active_profile: restored.active_profile.clone(),
+        config: restored,
+        values: restored_values,
+        can_undo: !stack.is_empty(),
+    })
 }
 
 pub fn load_undo_stack(base: &Path) -> Vec<UndoSnapshot> {
@@ -411,6 +712,8 @@ mod tests {
             recent_audit: &[],
             recent_sessions: &[],
             explicit_goal_request: true,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .unwrap();
 
@@ -442,5 +745,64 @@ mod tests {
         assert!(!undone.can_undo);
         assert!(!undone.config.profiles.contains_key("AI Tuned"));
         assert_eq!(load_audit_log(base).len(), 2);
+    }
+
+    #[test]
+    fn favorite_pin_and_restore_preserves_cleaner_prefs_and_is_undoable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path();
+        let data_dir = base.join("data");
+        fs::create_dir_all(&data_dir).unwrap();
+
+        let mut cfg = Config::default();
+        cfg.paths.data_dir = data_dir.clone();
+        cfg.active_profile = "AI Tuned".into();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+        cfg.save(base).unwrap();
+
+        let fav_vals = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("draw_scale".into(), "70%".into()),
+            ("frame_rate".into(), "40".into()),
+        ]);
+        settings::save(&data_dir, &fav_vals).unwrap();
+        let parsed_fav = settings::parse(&fs::read_to_string(settings::path(&data_dir)).unwrap());
+
+        let summary = pin_current_as_favorite(
+            base,
+            &cfg,
+            &parsed_fav,
+            Some("My Sweet Spot".into()),
+            None,
+        )
+        .expect("pin favorite");
+        assert!(summary.matches_current);
+        assert_eq!(summary.diff_count_from_current, 0);
+
+        // Simulate switching to a lower experimental trial + enabling v1.5.0 drawn quick launch
+        cfg.launch.background_cleaner = true;
+        cfg.launch.preload_no_depth_mode = "drawn".into();
+        let trial_vals = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "performance".into()),
+            ("draw_scale".into(), "50%".into()),
+            ("frame_rate".into(), "30".into()),
+        ]);
+        settings::save(&data_dir, &trial_vals).unwrap();
+        let parsed_trial = settings::parse(&fs::read_to_string(settings::path(&data_dir)).unwrap());
+
+        let loaded = load_favorite(base).expect("favorite persisted");
+        assert!(!favorite_matches_current(&loaded, &cfg, &parsed_trial));
+
+        // Restoring ★ Favorite must restore balanced/70%/40 while KEEPING background_cleaner & drawn!
+        let restored = restore_favorite(base, &cfg, &parsed_trial).expect("restore favorite");
+        assert_eq!(restored.values.get("upscaler_mode").map(String::as_str), Some("balanced"));
+        assert_eq!(restored.values.get("draw_scale").map(String::as_str), Some("70%"));
+        assert_eq!(restored.values.get("frame_rate").map(String::as_str), Some("40"));
+        assert!(restored.config.launch.background_cleaner);
+        assert_eq!(restored.config.launch.preload_no_depth_mode, "drawn");
+        assert!(restored.can_undo);
     }
 }

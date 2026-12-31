@@ -23,17 +23,38 @@ use crate::{
 };
 
 use super::{
-    apply::AuditEntry,
+    apply::{AuditEntry, FavoriteProfile, favorite_matches_current},
     contracts::{
         ASSISTANT_SCHEMA_VERSION, Advisory, EffectVector, Finding, Goal, PlanAlternative,
         PlanProposal, RiskLevel, RuntimeCaps, SessionMetrics, SettingChange, SettingTarget,
-        Severity,
+        Severity, TrialComparison,
     },
     kb::knowledge_base,
     profile::{DeviceProfile, FormFactor, GpuVendor, classify_device},
     session_store::SessionRecord,
     validator::{apply_change_in_memory, current_value, is_effective_noop, validate_changes},
 };
+
+/// Settings whose change has zero runtime FPS cost (sharpness, launcher prep/cleaner options,
+/// HUD alerts). Never blame these for an FPS drop or treat them as gameplay render escalations.
+const ZERO_FPS_COST_KEYS: &[&str] = &[
+    "upscaler_sharpening",
+    "upscaler_sharpener",
+    "texture_sharpness",
+    "anisotropic_filtering",
+    "perf_alerts",
+    "prepareMode",
+    "preloadNoDepthMode",
+    "backgroundPreWarm",
+    "backgroundCleaner",
+    "backgroundCleanerMode",
+    "prepareRamGuard",
+    "frame_pacing",
+];
+
+fn is_zero_fps_cost_key(key: &str) -> bool {
+    ZERO_FPS_COST_KEYS.iter().any(|&k| k == key)
+}
 
 pub struct EngineInput<'a> {
     pub hw: &'a Hardware,
@@ -49,6 +70,11 @@ pub struct EngineInput<'a> {
     pub recent_audit: &'a [AuditEntry],
     pub recent_sessions: &'a [SessionRecord],
     pub explicit_goal_request: bool,
+    /// End timestamp of the session whose metrics are currently being analyzed (used to prevent
+    /// back-to-back escalation on a stale session right after Apply before a new session is played).
+    pub current_session_ended_at: Option<u64>,
+    /// Optional user-pinned ★ Favorite baseline for Experimental Trial comparison.
+    pub favorite: Option<&'a FavoriteProfile>,
 }
 
 pub fn generate_plan(input: &EngineInput<'_>) -> Result<PlanProposal, String> {
@@ -135,6 +161,9 @@ pub fn generate_plan(input: &EngineInput<'_>) -> Result<PlanProposal, String> {
         &validated.plan_hash[..10.min(validated.plan_hash.len())]
     );
 
+    let (is_experimental_trial, trial_comparison) =
+        evaluate_favorite_trial(input, &validated.changes, has_finding(input.findings, "vram_pressure") || has_finding(input.findings, "vram_oom"));
+
     Ok(PlanProposal {
         schema: ASSISTANT_SCHEMA_VERSION,
         plan_id,
@@ -155,6 +184,8 @@ pub fn generate_plan(input: &EngineInput<'_>) -> Result<PlanProposal, String> {
         findings_used,
         plan_hash: validated.plan_hash,
         created_at: now,
+        is_experimental_trial,
+        trial_comparison,
     })
 }
 
@@ -411,6 +442,32 @@ fn build_changes_for_goal(
             severity: Severity::Info,
             text_en: "The latest launch ended before gameplay telemetry was captured (crash or < 3 gameplay windows). Your current settings were preserved untouched to avoid blind changes.".into(),
             text_ar: "انتهت آخر جلسة قبل جمع بيانات لعب كافية (كراش مبكر أو أقل من 3 نوافذ لعب). تم الحفاظ على إعداداتك الحالية كما هي دون تغييرات عشوائية.".into(),
+            mod_name: None,
+        });
+        return (Vec::new(), advisories, used);
+    }
+
+    // Wait-for-New-Session Cascade Lock (RC3 Fix #2):
+    // Right after applying render setting changes, NEVER cascade further downgrades from the
+    // already-acted-on stale session before the player actually plays a new session to measure it!
+    if !explicit_goal_request
+        && !vram_critical
+        && !gpu_hang
+        && let Some(stale_end) = input.current_session_ended_at
+        && let Some(last_action) = input
+            .recent_audit
+            .iter()
+            .rev()
+            .find(|e| matches!(e.action.as_str(), "apply" | "undo" | "restore_favorite"))
+        && last_action.action == "apply"
+        && last_action.timestamp > stale_end
+        && audit_entry_touches_render_setting(last_action)
+    {
+        advisories.push(Advisory {
+            id: "awaiting_new_session".into(),
+            severity: Severity::Info,
+            text_en: "Your latest AI changes are applied — play one gameplay session first so Black Wall can measure the real FPS & VRAM result before suggesting any further adjustments.".into(),
+            text_ar: "تم تطبيق التعديل الأخير بنجاح — العب جلسة واحدة أولاً ليقيس المساعد نتيجتها الفعلية (FPS وVRAM) قبل اقتراح أي تعديلات إضافية.".into(),
             mod_name: None,
         });
         return (Vec::new(), advisories, used);
@@ -1406,6 +1463,34 @@ fn apply_hysteresis_filter(
 ///
 /// Returns `true` if any proposed downgrade was suppressed because the user
 /// recently undid it.
+fn audit_entry_touches_render_setting(entry: &AuditEntry) -> bool {
+    entry.summary.iter().any(|line| {
+        line.split_once(':')
+            .map(|(k, _)| k.trim())
+            .is_some_and(|key| !key.is_empty() && !is_zero_fps_cost_key(key))
+    })
+}
+
+fn parse_audit_transitions(entry: &AuditEntry) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for line in &entry.summary {
+        if let Some((key, rest)) = line.split_once(':')
+            && let Some((from, to)) = rest.split_once("->")
+        {
+            out.push((
+                key.trim().to_owned(),
+                from.trim().to_owned(),
+                to.trim().to_owned(),
+            ));
+        }
+    }
+    out
+}
+
+/// Respects explicit user `"undo"` actions across recent audit history (RC3 Fix #1A):
+/// applying an unrelated small tweak (e.g. `upscaler_sharpening` or `prepareMode`) does NOT
+/// erase the memory of a previously undone visual quality downgrade! Also blocks stepping
+/// down visual quality levers when the undone trial failed to improve FPS while VRAM is safe.
 fn apply_undo_and_quality_guard(
     changes: &mut Vec<SettingChange>,
     recent_audit: &[AuditEntry],
@@ -1418,38 +1503,41 @@ fn apply_undo_and_quality_guard(
         return false;
     }
 
-    // Only enforce when the latest audit action is an explicit `"undo"` (the user
-    // hasn't accepted a newer apply since reverting).
-    let Some(last_entry) = recent_audit.last() else {
-        return false;
-    };
-    if last_entry.action != "undo" {
-        return false;
-    }
-
-    // Match the undone `"apply"` entry by snapshot id (`undo-<snap_id>`) or `plan_id`.
-    let target_snap_id = last_entry.id.strip_prefix("undo-").unwrap_or("");
-    let undone_apply = recent_audit.iter().rev().find(|e| {
-        e.action == "apply"
-            && ((!target_snap_id.is_empty() && e.id == target_snap_id)
-                || e.plan_id == last_entry.plan_id)
-    });
-    let Some(undone_apply) = undone_apply else {
-        return false;
-    };
-
+    let window_start = recent_audit.len().saturating_sub(15);
     let mut undone_transitions: Vec<(String, String, String)> = Vec::new();
-    for line in &undone_apply.summary {
-        if let Some((key, rest)) = line.split_once(':')
-            && let Some((from, to)) = rest.split_once("->")
-        {
-            undone_transitions.push((
-                key.trim().to_owned(),
-                from.trim().to_owned(),
-                to.trim().to_owned(),
-            ));
+    let mut latest_undo_pair: Option<(u64, u64)> = None;
+
+    for entry in &recent_audit[window_start..] {
+        match entry.action.as_str() {
+            "apply" => {
+                // Only clear an undone transition if the player later explicitly re-applied that exact transition.
+                let applied = parse_audit_transitions(entry);
+                undone_transitions.retain(|t| !applied.iter().any(|a| a == t));
+            }
+            "undo" => {
+                let target_snap_id = entry.id.strip_prefix("undo-").unwrap_or("");
+                if let Some(undone_apply) = recent_audit.iter().rev().find(|e| {
+                    e.action == "apply"
+                        && ((!target_snap_id.is_empty() && e.id == target_snap_id)
+                            || e.plan_id == entry.plan_id)
+                }) {
+                    for tr in parse_audit_transitions(undone_apply) {
+                        if !undone_transitions.contains(&tr) {
+                            undone_transitions.push(tr);
+                        }
+                    }
+                    latest_undo_pair = Some((undone_apply.timestamp, entry.timestamp));
+                }
+            }
+            "favorite_pin" => {
+                // Pinning a brand-new Favorite establishes a clean baseline.
+                undone_transitions.clear();
+                latest_undo_pair = None;
+            }
+            _ => {}
         }
     }
+
     if undone_transitions.is_empty() {
         return false;
     }
@@ -1464,11 +1552,13 @@ fn apply_undo_and_quality_guard(
         "traffic_density",
         "texture_detail",
     ];
-    let undone_session_p50 = recent_sessions
-        .iter()
-        .rev()
-        .find(|s| s.started_at >= undone_apply.timestamp && s.ended_at <= last_entry.timestamp)
-        .and_then(|s| s.metrics.p50_fps.or(s.metrics.avg_fps));
+    let undone_session_p50 = latest_undo_pair.and_then(|(apply_ts, undo_ts)| {
+        recent_sessions
+            .iter()
+            .rev()
+            .find(|s| s.started_at >= apply_ts && s.ended_at <= undo_ts)
+            .and_then(|s| s.metrics.p50_fps.or(s.metrics.avg_fps))
+    });
     let current_p50 = current_metrics.and_then(|m| m.p50_fps.or(m.avg_fps));
     let no_fps_gain_from_downgrade = undone_session_p50
         .zip(current_p50)
@@ -1483,7 +1573,7 @@ fn apply_undo_and_quality_guard(
             return false;
         }
         // Also block further stepping down the same visual quality levers when the user
-        // just reverted a downgrade that gave zero FPS improvement.
+        // reverted a downgrade that gave zero FPS improvement.
         if no_fps_gain_from_downgrade
             && quality_keys.contains(&ch.key.as_str())
             && is_step_down(&ch.key, &ch.from, &ch.to)
@@ -1495,11 +1585,179 @@ fn apply_undo_and_quality_guard(
     changes.len() < before_len
 }
 
+/// Deterministically compares the active/proposed state against the user's pinned ★ Favorite baseline.
+fn evaluate_favorite_trial(
+    input: &EngineInput<'_>,
+    changes: &[SettingChange],
+    vram_stressed: bool,
+) -> (bool, Option<TrialComparison>) {
+    let Some(fav) = input.favorite else {
+        return (false, None);
+    };
+    let on_favorite = favorite_matches_current(fav, input.config, input.values);
+    let fav_avg = fav.metrics.avg_fps;
+    let fav_p50 = fav.metrics.p50_fps;
+    let fav_p1 = fav.metrics.p1_low_fps;
+
+    if on_favorite {
+        if !changes.is_empty() {
+            return (
+                true,
+                Some(TrialComparison {
+                    verdict: "experimental".into(),
+                    favorite_label: fav.label.clone(),
+                    favorite_pinned_at: fav.pinned_at,
+                    favorite_avg_fps: fav_avg,
+                    favorite_p50_fps: fav_p50,
+                    favorite_p1_low_fps: fav_p1,
+                    trial_avg_fps: None,
+                    trial_p50_fps: None,
+                    trial_p1_low_fps: None,
+                    headline_en: format!("Experimental Trial vs ★ {}", fav.label),
+                    headline_ar: format!("للتجربة فقط مقابل تعديلك المفضّل ★ {}", fav.label),
+                    detail_en: "You are currently on your pinned ★ Favorite baseline. These suggested changes are offered strictly as an experimental trial — play one session and Black Wall will compare results so you can return to ★ Favorite in 1 click if it isn't better.".into(),
+                    detail_ar: "أنت حالياً على تعديلك المفضّل ★. هذه التعديلات مُقدَّمة من باب التجربة فقط — جرّبها في جلسة واحدة وسيقارن المساعد نتائجها بتعديلك المفضّل لتعود إليه بضغطة زر إذا لم تعجبك.".into(),
+                    suggest_restore_favorite: false,
+                    suggest_promote_favorite: false,
+                }),
+            );
+        }
+        return (
+            false,
+            Some(TrialComparison {
+                verdict: "matches_favorite".into(),
+                favorite_label: fav.label.clone(),
+                favorite_pinned_at: fav.pinned_at,
+                favorite_avg_fps: fav_avg,
+                favorite_p50_fps: fav_p50,
+                favorite_p1_low_fps: fav_p1,
+                trial_avg_fps: input.session_metrics.and_then(|m| m.avg_fps),
+                trial_p50_fps: input.session_metrics.and_then(|m| m.p50_fps),
+                trial_p1_low_fps: input.session_metrics.and_then(|m| m.p1_low_fps),
+                headline_en: format!("Active ★ Favorite: {}", fav.label),
+                headline_ar: format!("تعمل على تعديلك المفضّل ★ {}", fav.label),
+                detail_en: "Your current settings match your pinned ★ Favorite baseline cleanly.".into(),
+                detail_ar: "إعداداتك النشطة مطابقة تماماً لتعديلك المفضّل ★.".into(),
+                suggest_restore_favorite: false,
+                suggest_promote_favorite: false,
+            }),
+        );
+    }
+
+    // Running on settings different from ★ Favorite (Trial active!)
+    let mut fav_cfg = input.config.clone();
+    fav_cfg.launch = fav.launch.clone();
+    let cur_up = upscaler_mode_rank(&current_value(input.config, input.values, "upscaler_mode", SettingTarget::SettingsIni));
+    let fav_up = upscaler_mode_rank(&current_value(&fav_cfg, &fav.settings, "upscaler_mode", SettingTarget::SettingsIni));
+    let cur_draw = draw_rank(&current_value(input.config, input.values, "draw_scale", SettingTarget::SettingsIni));
+    let fav_draw = draw_rank(&current_value(&fav_cfg, &fav.settings, "draw_scale", SettingTarget::SettingsIni));
+    let cur_tex = texture_rank(&current_value(input.config, input.values, "texture_detail", SettingTarget::SettingsIni));
+    let fav_tex = texture_rank(&current_value(&fav_cfg, &fav.settings, "texture_detail", SettingTarget::SettingsIni));
+    let lighter_visuals = (cur_up < fav_up) || (cur_draw < fav_draw) || (cur_tex < fav_tex);
+
+    let trial_m = input
+        .session_metrics
+        .filter(|m| m.crashed || m.gameplay_windows >= 3 || m.p50_fps.or(m.avg_fps).is_some());
+
+    if let Some(m) = trial_m {
+        let trial_avg = m.avg_fps;
+        let trial_p50 = m.p50_fps.or(m.avg_fps);
+        let trial_p1 = m.p1_low_fps;
+
+        let worse = m.crashed
+            || matches!((fav_avg, trial_avg), (Some(f), Some(t)) if t + 0.4 < f && trial_p50.unwrap_or(0.0) < fav_p50.unwrap_or(0.0) + 1.5)
+            || matches!((fav_p1, trial_p1), (Some(f), Some(t)) if t + 2.0 < f && trial_p50.unwrap_or(0.0) < fav_p50.unwrap_or(0.0) + 2.0)
+            || (lighter_visuals && matches!((fav_p50, trial_p50), (Some(f), Some(t)) if t < f + 2.0));
+
+        let better = !m.crashed
+            && !vram_stressed
+            && !worse
+            && (matches!((fav_p50, trial_p50), (Some(f), Some(t)) if t >= f + 2.0)
+                || (matches!((fav_avg, trial_avg), (Some(f), Some(t)) if t >= f + 1.5)
+                    && matches!((fav_p1, trial_p1), (Some(f), Some(t)) if t + 0.5 >= f)));
+
+        if worse {
+            return (
+                true,
+                Some(TrialComparison {
+                    verdict: "worse_than_favorite".into(),
+                    favorite_label: fav.label.clone(),
+                    favorite_pinned_at: fav.pinned_at,
+                    favorite_avg_fps: fav_avg,
+                    favorite_p50_fps: fav_p50,
+                    favorite_p1_low_fps: fav_p1,
+                    trial_avg_fps: trial_avg,
+                    trial_p50_fps: trial_p50,
+                    trial_p1_low_fps: trial_p1,
+                    headline_en: format!("Trial did not beat ★ {}", fav.label),
+                    headline_ar: format!("التعديل التجريبي لم يتفوّق على تعديلك المفضّل ★ {}", fav.label),
+                    detail_en: if lighter_visuals {
+                        "This trial lowered visual clarity without delivering a meaningful FPS or 1% Low gain over your pinned ★ Favorite. Would you like to return to ★ Favorite in 1 click?".into()
+                    } else {
+                        "Measured FPS or 1% Low smoothness trailed your pinned ★ Favorite. Would you like to return to ★ Favorite in 1 click?".into()
+                    },
+                    detail_ar: if lighter_visuals {
+                        "خفّض هذا التعديل التجريبي جودة الصورة دون تحقيق مكسب حقيقي في FPS أو سلاسة 1% Low مقارنة بتعديلك المفضّل ★. هل تريد العودة لتعديلك المفضّل بضغطة واحدة؟".into()
+                    } else {
+                        "كانت الإطارات أو سلاسة 1% Low في هذه الجلسة أقل من تعديلك المفضّل ★. هل تريد العودة إلى تعديلك المفضّل بضغطة واحدة؟".into()
+                    },
+                    suggest_restore_favorite: true,
+                    suggest_promote_favorite: false,
+                }),
+            );
+        }
+
+        if better {
+            return (
+                true,
+                Some(TrialComparison {
+                    verdict: "better_than_favorite".into(),
+                    favorite_label: fav.label.clone(),
+                    favorite_pinned_at: fav.pinned_at,
+                    favorite_avg_fps: fav_avg,
+                    favorite_p50_fps: fav_p50,
+                    favorite_p1_low_fps: fav_p1,
+                    trial_avg_fps: trial_avg,
+                    trial_p50_fps: trial_p50,
+                    trial_p1_low_fps: trial_p1,
+                    headline_en: format!("Trial beat ★ {}!", fav.label),
+                    headline_ar: format!("التعديل التجريبي تفوّق على تعديلك المفضّل ★ {}!", fav.label),
+                    detail_en: "This experimental setup delivered higher measured smoothness within safe VRAM than your current ★ Favorite. Promote it as your new ★ Favorite, or revert anytime.".into(),
+                    detail_ar: "حقّق هذا التعديل التجريبي أداءً وسلاسة أعلى بأمان مقارنة بتعديلك المفضّل ★. يمكنك ترقيته ليصبح تعديلك المفضّل الجديد ★ أو العودة للمفضّل السابق في أي وقت.".into(),
+                    suggest_restore_favorite: true,
+                    suggest_promote_favorite: true,
+                }),
+            );
+        }
+    }
+
+    (
+        true,
+        Some(TrialComparison {
+            verdict: "experimental".into(),
+            favorite_label: fav.label.clone(),
+            favorite_pinned_at: fav.pinned_at,
+            favorite_avg_fps: fav_avg,
+            favorite_p50_fps: fav_p50,
+            favorite_p1_low_fps: fav_p1,
+            trial_avg_fps: trial_m.and_then(|m| m.avg_fps),
+            trial_p50_fps: trial_m.and_then(|m| m.p50_fps),
+            trial_p1_low_fps: trial_m.and_then(|m| m.p1_low_fps),
+            headline_en: format!("Experimental Trial Active (★ {} saved)", fav.label),
+            headline_ar: format!("تعديل تجريبي نشط (★ {} محفوظ)", fav.label),
+            detail_en: "Your current settings differ from your pinned ★ Favorite. You can restore ★ Favorite in 1 click anytime or promote the current setup as your new ★ Favorite.".into(),
+            detail_ar: "إعداداتك الحالية تختلف عن تعديلك المفضّل ★. يمكنك العودة إلى تعديلك المفضّل بضغطة واحدة في أي وقت أو ترقية الإعداد الحالي كمفضّل جديد.".into(),
+            suggest_restore_favorite: true,
+            suggest_promote_favorite: false,
+        }),
+    )
+}
+
 /// Detects whether performance or VRAM fit regressed after the latest applied AI plan.
 fn detect_post_apply_regression(input: &EngineInput<'_>, effective_budget_mb: f32) -> Option<Advisory> {
-    // Find latest "apply" that has not been undone since.
+    // Find latest "apply" that has not been undone or restored to favorite since.
     let last_apply = input.recent_audit.iter().rev().find_map(|e| {
-        if e.action == "undo" {
+        if e.action == "undo" || e.action == "restore_favorite" {
             Some(None)
         } else if e.action == "apply" {
             Some(Some(e))
@@ -1507,6 +1765,11 @@ fn detect_post_apply_regression(input: &EngineInput<'_>, effective_budget_mb: f3
             None
         }
     })??;
+
+    // RC3 Fix #1B: Never blame zero-FPS-cost tweaks (sharpening, prepareMode, cleaner) for an FPS drop!
+    if !audit_entry_touches_render_setting(last_apply) {
+        return None;
+    }
 
     // Latest gameplay session strictly BEFORE the apply
     let before = input
@@ -2220,6 +2483,8 @@ mod tests {
                     recent_audit: &[],
                     recent_sessions: &[],
                     explicit_goal_request: true,
+                    current_session_ended_at: None,
+                    favorite: None,
                 };
                 let plan = generate_plan(&input)
                     .unwrap_or_else(|e| panic!("Engine failed for {gpu} ({goal:?}): {e}"));
@@ -2297,6 +2562,8 @@ mod tests {
             recent_audit: &[],
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan must validate");
 
@@ -2351,6 +2618,8 @@ mod tests {
             recent_audit: &audit,
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan must validate");
 
@@ -2418,6 +2687,8 @@ mod tests {
             recent_audit: &[],
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan must validate");
 
@@ -2488,6 +2759,8 @@ mod tests {
             recent_audit: &audit,
             recent_sessions: &[before_session],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan must validate");
 
@@ -2550,6 +2823,8 @@ mod tests {
             recent_audit: &[],
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         };
         let plan = generate_plan(&input).expect("plan with findings");
         assert!(
@@ -2636,6 +2911,8 @@ mod tests {
             recent_audit: &[],
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan must validate");
 
@@ -2684,6 +2961,8 @@ mod tests {
             recent_audit: &[],
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan after crash must validate");
         assert!(
@@ -2785,6 +3064,8 @@ mod tests {
             recent_audit: &audit,
             recent_sessions: &[],
             explicit_goal_request: false,
+            current_session_ended_at: None,
+            favorite: None,
         })
         .expect("plan after undo must validate");
         assert!(
@@ -2832,9 +3113,344 @@ mod tests {
                 recent_audit: &[],
                 recent_sessions: &[],
                 explicit_goal_request: true,
+                current_session_ended_at: None,
+                favorite: None,
             };
             let plan = generate_plan(&input).expect("live host plan must validate");
             assert!(!plan.plan_hash.is_empty());
         }
+    }
+
+    #[test]
+    fn persistent_undo_memory_survives_zero_cost_sharpening_apply_and_avoids_false_regression() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let mut cfg = Config::default();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+        let values = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("upscaler_sharpening".into(), "0.3".into()),
+            ("frame_rate".into(), "40".into()),
+            ("draw_scale".into(), "70%".into()),
+            ("crowd_density".into(), "50%".into()),
+            ("traffic_density".into(), "50%".into()),
+        ]);
+
+        let audit = vec![
+            AuditEntry {
+                id: "snap-100".into(),
+                timestamp: 1000,
+                action: "apply".into(),
+                plan_id: "bw-handheld-old".into(),
+                goal: Goal::Handheld,
+                profile_name: "AI Tuned".into(),
+                change_count: 4,
+                summary: vec![
+                    "upscaler_mode: balanced -> performance".into(),
+                    "draw_scale: 70% -> 60%".into(),
+                    "crowd_density: 50% -> 40%".into(),
+                    "traffic_density: 50% -> 40%".into(),
+                ],
+            },
+            AuditEntry {
+                id: "undo-snap-100".into(),
+                timestamp: 1100,
+                action: "undo".into(),
+                plan_id: "bw-handheld-old".into(),
+                goal: Goal::Handheld,
+                profile_name: "AI Tuned".into(),
+                change_count: 4,
+                summary: vec!["Restored snapshot snap-100".into()],
+            },
+            AuditEntry {
+                id: "snap-200".into(),
+                timestamp: 1200,
+                action: "apply".into(),
+                plan_id: "bw-handheld-sharp".into(),
+                goal: Goal::Handheld,
+                profile_name: "AI Tuned".into(),
+                change_count: 1,
+                summary: vec!["upscaler_sharpening: 0.2 -> 0.3".into()],
+            },
+        ];
+        let prev_session = SessionRecord {
+            id: "s-prev".into(),
+            started_at: 1110,
+            ended_at: 1180,
+            duration_secs: 70,
+            live_monitored: true,
+            analysis_mode: "live_and_post".into(),
+            metrics: SessionMetrics {
+                duration_secs: 70,
+                avg_fps: Some(19.4),
+                p50_fps: Some(20.7),
+                p1_low_fps: Some(8.5),
+                vram_peak_mb: Some(7377),
+                vram_budget_mb: Some(10247),
+                gameplay_windows: 20,
+                ..Default::default()
+            },
+            findings: vec![],
+            recommended_plan: None,
+            dismissed: false,
+            active_profile: Some("AI Tuned".into()),
+        };
+        let cur_metrics = SessionMetrics {
+            duration_secs: 279,
+            avg_fps: Some(17.7),
+            p50_fps: Some(17.1),
+            p1_low_fps: Some(9.4),
+            vram_peak_mb: Some(8137),
+            vram_budget_mb: Some(10247),
+            gameplay_windows: 43,
+            ..Default::default()
+        };
+        let findings = vec![Finding {
+            id: "gpu_bound".into(),
+            severity: Severity::Warn,
+            confidence: 0.88,
+            title_en: "GPU limited".into(),
+            title_ar: "محدود بالكرت".into(),
+            detail_en: "Median 17.1 FPS".into(),
+            detail_ar: "الوسيط 17.1".into(),
+            evidence: vec![],
+            related_settings: vec!["upscaler_mode".into(), "draw_scale".into()],
+            mod_name: None,
+            session_id: Some("s-cur".into()),
+        }];
+
+        let plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(8137),
+            config: &cfg,
+            values: &values,
+            goal: Goal::Handheld,
+            findings: &findings,
+            session_metrics: Some(&cur_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &audit,
+            recent_sessions: &[prev_session],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(1500),
+            favorite: None,
+        })
+        .expect("plan must validate");
+
+        assert!(
+            !plan.changes.iter().any(|c| c.key == "upscaler_mode" && c.to == "performance"),
+            "Zero-cost sharpening apply must NOT wipe Undo memory of upscaler_mode downgrade"
+        );
+        assert!(
+            !plan.changes.iter().any(|c| c.key == "draw_scale" && c.to == "60%"),
+            "Zero-cost sharpening apply must NOT wipe Undo memory of draw_scale downgrade"
+        );
+        assert!(
+            !plan.advisories.iter().any(|a| a.id == "regression_detected"),
+            "Zero-cost upscaler_sharpening must NEVER be blamed for FPS regression"
+        );
+    }
+
+    #[test]
+    fn wait_for_new_session_guard_prevents_back_to_back_escalation_on_stale_session() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let mut cfg = Config::default();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+        let values = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "performance".into()),
+            ("frame_rate".into(), "30".into()),
+            ("draw_scale".into(), "60%".into()),
+            ("crowd_density".into(), "40%".into()),
+            ("traffic_density".into(), "40%".into()),
+        ]);
+
+        let audit = vec![AuditEntry {
+            id: "snap-1550".into(),
+            timestamp: 1550,
+            action: "apply".into(),
+            plan_id: "bw-handheld-step1".into(),
+            goal: Goal::Handheld,
+            profile_name: "AI Tuned".into(),
+            change_count: 3,
+            summary: vec![
+                "upscaler_mode: balanced -> performance".into(),
+                "draw_scale: 70% -> 60%".into(),
+                "crowd_density: 50% -> 40%".into(),
+            ],
+        }];
+        let stale_metrics = SessionMetrics {
+            duration_secs: 279,
+            avg_fps: Some(17.7),
+            p50_fps: Some(17.1),
+            p1_low_fps: Some(9.4),
+            vram_peak_mb: Some(8137),
+            vram_budget_mb: Some(10247),
+            gameplay_windows: 43,
+            ..Default::default()
+        };
+        let findings = vec![Finding {
+            id: "gpu_bound".into(),
+            severity: Severity::Warn,
+            confidence: 0.9,
+            title_en: "GPU limited".into(),
+            title_ar: "محدود بالكرت".into(),
+            detail_en: "Median 17.1 FPS".into(),
+            detail_ar: "الوسيط 17.1".into(),
+            evidence: vec![],
+            related_settings: vec!["draw_scale".into()],
+            mod_name: None,
+            session_id: Some("s-stale".into()),
+        }];
+
+        let plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(8137),
+            config: &cfg,
+            values: &values,
+            goal: Goal::Handheld,
+            findings: &findings,
+            session_metrics: Some(&stale_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &audit,
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(1500),
+            favorite: None,
+        })
+        .expect("plan must validate");
+
+        assert!(
+            plan.changes.is_empty(),
+            "Must NOT cascade further downgrades on a stale session right after Apply: {:?}",
+            plan.changes
+        );
+        assert!(
+            plan.advisories.iter().any(|a| a.id == "awaiting_new_session"),
+            "Expected awaiting_new_session advisory"
+        );
+    }
+
+    #[test]
+    fn favorite_trial_comparison_detects_worse_and_better_trials_cleanly() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let mut cfg = Config::default();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+
+        let fav_values = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("draw_scale".into(), "70%".into()),
+            ("frame_rate".into(), "40".into()),
+            ("crowd_density".into(), "50%".into()),
+            ("traffic_density".into(), "50%".into()),
+        ]);
+        let fav = FavoriteProfile {
+            id: "fav-0744".into(),
+            label: "07:44 Sweet Spot".into(),
+            pinned_at: 1798692272,
+            profile_name: "AI Tuned".into(),
+            launch: cfg.launch.clone(),
+            settings: fav_values,
+            metrics: super::super::apply::FavoriteMetrics {
+                session_id: Some("session-1798692196".into()),
+                avg_fps: Some(17.7),
+                p50_fps: Some(17.1),
+                p1_low_fps: Some(9.4),
+                vram_peak_mb: Some(8137),
+                vram_budget_mb: Some(10247),
+                pipeline_stalls: Some(21),
+            },
+            source_snapshot_id: None,
+        };
+
+        let worse_vals = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "performance".into()),
+            ("draw_scale".into(), "50%".into()),
+            ("frame_rate".into(), "30".into()),
+            ("crowd_density".into(), "25%".into()),
+            ("traffic_density".into(), "25%".into()),
+            ("texture_detail".into(), "2 levels down".into()),
+        ]);
+        let worse_metrics = SessionMetrics {
+            duration_secs: 189,
+            avg_fps: Some(17.2),
+            p50_fps: Some(18.2),
+            p1_low_fps: Some(2.7),
+            vram_peak_mb: Some(6875),
+            vram_budget_mb: Some(10247),
+            gameplay_windows: 24,
+            ..Default::default()
+        };
+        let worse_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(6875),
+            config: &cfg,
+            values: &worse_vals,
+            goal: Goal::Handheld,
+            findings: &[],
+            session_metrics: Some(&worse_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(1798692492),
+            favorite: Some(&fav),
+        })
+        .expect("worse trial plan");
+        assert!(worse_plan.is_experimental_trial);
+        let cmp_worse = worse_plan.trial_comparison.expect("trial comparison");
+        assert_eq!(cmp_worse.verdict, "worse_than_favorite");
+        assert!(cmp_worse.suggest_restore_favorite);
+        assert!(!cmp_worse.suggest_promote_favorite);
+
+        let better_vals = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("draw_scale".into(), "75%".into()),
+            ("frame_rate".into(), "40".into()),
+            ("crowd_density".into(), "50%".into()),
+            ("traffic_density".into(), "50%".into()),
+        ]);
+        let better_metrics = SessionMetrics {
+            duration_secs: 240,
+            avg_fps: Some(21.8),
+            p50_fps: Some(22.5),
+            p1_low_fps: Some(13.0),
+            vram_peak_mb: Some(7400),
+            vram_budget_mb: Some(10247),
+            gameplay_windows: 40,
+            ..Default::default()
+        };
+        let better_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(7400),
+            config: &cfg,
+            values: &better_vals,
+            goal: Goal::Handheld,
+            findings: &[],
+            session_metrics: Some(&better_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(1798693000),
+            favorite: Some(&fav),
+        })
+        .expect("better trial plan");
+        let cmp_better = better_plan.trial_comparison.expect("better comparison");
+        assert_eq!(cmp_better.verdict, "better_than_favorite");
+        assert!(cmp_better.suggest_promote_favorite);
     }
 }

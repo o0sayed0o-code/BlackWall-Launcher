@@ -42,10 +42,10 @@ const HIGHLIGHTS: readonly HighlightItem[] = [
   },
   {
     icon: '✦',
-    titleEn: 'Smarter Offline AI Assistant (Undo-Respecting & Crash-Safe)',
-    titleAr: 'مساعد ذكي أوفلاين أدق (يحترم التراجع Undo وآمن بعد الكراش)',
-    descEn: 'Detects startup RAM throttling and warm pipeline caches accurately, respects your Undo choices without forcing fruitless quality downgrades, locks settings safely after early crashes, and updates Qwen3 with full v1.5.0 knowledge.',
-    descAr: 'يرصد تباطؤ إقلاع الشيدرز وحالة الكاش الساخن بدقة، يحترم قرارات التراجع (Undo) ولا يفرض تخفيض جودة بلا مكسب FPS، يحفظ إعداداتك بعد الكراش المبكر دون قفزات عشوائية، مع تحديث كامل لنموذج Qwen3.',
+    titleEn: 'Smarter Offline AI Assistant (★ Favorite Anchor, 🧪 Trials & Undo Memory)',
+    titleAr: 'مساعد ذكي أوفلاين (★ التعديل المفضّل + للتجربة فقط + ذاكرة Undo)',
+    descEn: 'Pin your best-performing setup as ★ Favorite so new AI suggestions are badged as Experimental Trials, automatically compared after gameplay with 1-click Restore ★ Favorite or Promote ★. Persistent Undo memory, Wait-for-New-Session anti-cascade lock, crash-safe Do-No-Harm protection, and full Qwen3 sync.',
+    descAr: 'ثبّت إعدادك الأفضل بعلامة ★ المفضّل ليقارن الذكاء أي تعديل تجريبي جديد (للتجربة فقط 🧪) بنتائج تعديلك المفضّل ويعرض العودة إليه أو ترقيته بضغطة واحدة. مع ذاكرة Undo دائمة، قفل انتظار جلسة جديدة، وحماية كاملة بعد الكراش وتحديث Qwen3.',
   },
   {
     icon: '⌨',

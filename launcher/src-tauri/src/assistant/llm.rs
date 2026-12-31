@@ -1071,6 +1071,7 @@ fn execute_verified_tool_call(
     let metrics = latest_session.map(|s| &s.metrics);
     let peak_mb = observed_vram_peak_mb.or_else(|| metrics.and_then(|m| m.vram_peak_mb));
 
+    let favorite = super::apply::load_favorite(base);
     let run_engine = |goal: Goal, explicit: bool| {
         generate_plan(&EngineInput {
             hw,
@@ -1086,6 +1087,8 @@ fn execute_verified_tool_call(
             recent_audit,
             recent_sessions: sessions,
             explicit_goal_request: explicit,
+            current_session_ended_at: latest_session.map(|s| s.ended_at),
+            favorite: favorite.as_ref(),
         })
     };
 
@@ -2269,7 +2272,7 @@ fn query_sidecar_tool(
          Device: {} ({}, {:.1} GB VRAM, {}x{}). \
          Live RAM: {} MB free / {} MB total (low_headroom={}). \
          v1.5.0 Features: backgroundCleaner={} (mode={}), prepareMode={}, preloadNoDepthMode={}, backgroundPreWarm={}, cacheWarm={}. \
-         Engine & Safety Capabilities: Classic 0-byte shader diff preserved (AMD VODKA core untouched + Series S -1.5 manual_mip_bias auto-cleanup under FSR/DLSS/XeSS + fast-bcpack BC7 + 48 MiB mip pacing); NVIDIA Classic upgrades (Ray Reconstruction >=32 jitter phases, auto Model E from Balanced up & Model F for Performance, profile-aware DXCache tracking); Frame Gen <20 real FPS artifact warning; Background Cleaner permanently protects Windows, GPU drivers, controllers, OneDrive & GoogleDriveFS and only guards user-closed apps; AI strictly respects user Undo and never makes blind jumps after a crash. \
+         Engine & Safety Capabilities: Classic 0-byte shader diff preserved (AMD VODKA core untouched + Series S -1.5 manual_mip_bias auto-cleanup under FSR/DLSS/XeSS + fast-bcpack BC7 + 48 MiB mip pacing); NVIDIA Classic upgrades (Ray Reconstruction >=32 jitter phases, auto Model E from Balanced up & Model F for Performance, profile-aware DXCache tracking); Frame Gen <20 real FPS artifact warning; Background Cleaner permanently protects Windows, GPU drivers, controllers, OneDrive & GoogleDriveFS and only guards user-closed apps; AI features ★ Favorite Baseline anchoring with 🧪 Experimental Trial badges & post-trial 1-click Restore ★ Favorite or Promote ★, Persistent Undo Memory (unrelated sharpening/prep tweaks never wipe undone quality rejections), zero-FPS-cost regression filtering, Wait-for-New-Session anti-cascade guard, and crash-safe Do-No-Harm protection. \
          Guidance: Advise first-time users ONLY when cacheWarm=false to run Prepare Shaders (Balanced) once; if backgroundCleaner=false on <=16 GB / low free RAM PCs recommend enabling it, otherwise recommend closing remaining heavy apps and enabling Windows Defender cache exclusion in System -> PC Setup. \
          Saved Profiles (active: {}): [{}]. \
          Relevant KB:\n{}\nRecent Findings:\n{}",

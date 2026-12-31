@@ -34,7 +34,7 @@ use crate::{
     settings::{self, Values},
 };
 
-use apply::{ApplyOutcome, ApplyRequest, AuditEntry, UndoOutcome};
+use apply::{ApplyOutcome, ApplyRequest, AuditEntry, FavoriteSummary, UndoOutcome};
 use contracts::{EffectCard, Goal, PlanProposal, RuntimeCaps};
 use engine::{EngineInput, generate_plan};
 use kb::knowledge_base;
@@ -51,6 +51,8 @@ pub struct AssistantOverview {
     pub can_undo: bool,
     pub audit_count: usize,
     pub kb_count: usize,
+    pub favorite: Option<FavoriteSummary>,
+    pub best_session_id: Option<String>,
 }
 
 pub fn detect_runtime_caps(hw: &Hardware, config: &Config) -> RuntimeCaps {
@@ -118,6 +120,10 @@ pub async fn assistant_overview(
         let sessions = session_store::load_sessions(&state.base);
         let can_undo = apply::can_undo(&state.base);
         let audit_count = apply::load_audit_log(&state.base).len();
+        let values = load_current_values(&config);
+        let favorite = apply::load_favorite(&state.base)
+            .map(|f| apply::summarize_favorite(&f, &config, &values));
+        let best_session_id = session_store::best_recorded_session_id(&sessions);
         Ok(AssistantOverview {
             profile,
             model_status,
@@ -125,6 +131,8 @@ pub async fn assistant_overview(
             can_undo,
             audit_count,
             kb_count: knowledge_base().cards.len(),
+            favorite,
+            best_session_id,
         })
     })
     .await
@@ -147,6 +155,7 @@ pub async fn assistant_propose_plan(
         let caps = detect_runtime_caps(&hw, &config);
         let sessions = session_store::load_sessions(&state.base);
         let recent_audit = apply::load_audit_log(&state.base);
+        let favorite = apply::load_favorite(&state.base);
         let latest = sessions.last();
         let findings = latest.map(|s| s.findings.as_slice()).unwrap_or(&[]);
         let metrics = latest.map(|s| &s.metrics);
@@ -167,6 +176,8 @@ pub async fn assistant_propose_plan(
             recent_audit: &recent_audit,
             recent_sessions: &sessions,
             explicit_goal_request: explicit.unwrap_or(false),
+            current_session_ended_at: latest.map(|s| s.ended_at),
+            favorite: favorite.as_ref(),
         })
     })
     .await
@@ -250,6 +261,57 @@ pub async fn assistant_undo_last(
     async_runtime::spawn_blocking(move || reply(apply::undo_last_apply(&state.base, &config)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_pin_favorite(
+    state: State<'_, Launcher>,
+    config: Config,
+    label: Option<String>,
+    session_id: Option<String>,
+) -> Reply<FavoriteSummary> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        let values = load_current_values(&config);
+        let sessions = session_store::load_sessions(&state.base);
+        let chosen_session = session_id
+            .as_deref()
+            .and_then(|id| sessions.iter().find(|s| s.id == id))
+            .or_else(|| {
+                sessions
+                    .iter()
+                    .rev()
+                    .find(|s| !s.metrics.crashed && s.metrics.p50_fps.or(s.metrics.avg_fps).is_some())
+            });
+        reply(apply::pin_current_as_favorite(
+            &state.base,
+            &config,
+            &values,
+            label,
+            chosen_session,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_restore_favorite(
+    state: State<'_, Launcher>,
+    config: Config,
+) -> Reply<UndoOutcome> {
+    let state = state.inner().clone();
+    async_runtime::spawn_blocking(move || {
+        let values = load_current_values(&config);
+        reply(apply::restore_favorite(&state.base, &config, &values))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn assistant_clear_favorite(state: State<'_, Launcher>) -> Reply<()> {
+    reply(apply::clear_favorite(&state.base))
 }
 
 #[tauri::command]
@@ -387,6 +449,7 @@ pub fn record_finished_session(
     let caps = detect_runtime_caps(hw, config);
     let recent_audit = apply::load_audit_log(base);
     let recent_sessions = session_store::load_sessions(base);
+    let favorite = apply::load_favorite(base);
     let record = observer.finalize(
         hw,
         config,
@@ -397,6 +460,7 @@ pub fn record_finished_session(
         caps,
         &recent_audit,
         &recent_sessions,
+        favorite.as_ref(),
     );
     let _ = session_store::save_session(base, record.clone(), config.assistant.max_sessions);
     let _ = app.emit("assistant-session-complete", record);

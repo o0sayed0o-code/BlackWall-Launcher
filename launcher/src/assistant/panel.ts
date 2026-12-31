@@ -4,7 +4,7 @@ import { esc } from '../ui'
 import { renderNewBadge } from '../v14-stability-rows'
 import { v15State } from '../v15-boost'
 import { aiEsc, aiStr, formatSecs, isAr, riskText } from './copy'
-import { renderDiffChecklist, renderSessionMetricsStrip, renderVramBar } from './recommend'
+import { renderDiffChecklist, renderSessionMetricsStrip, renderTrialComparisonBanner, renderVramBar } from './recommend'
 import { aiStore, ensureAssistantConfig, type AssistantTab } from './store'
 
 function renderSwitchInline(attr: string, checked: boolean, aria: string): string {
@@ -56,12 +56,57 @@ function renderOptimizeTab(): string {
       </div>
     </div>` : ''
 
+  const fav = ov?.favorite
+  const favWhen = fav?.pinnedAt
+    ? new Date(fav.pinnedAt * 1000).toLocaleString(ar ? 'ar' : undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : ''
+  const favMetricsText = fav?.metrics && (fav.metrics.avgFps != null || fav.metrics.p50Fps != null)
+    ? `${(fav.metrics.avgFps ?? fav.metrics.p50Fps ?? 0).toFixed(1)} Avg · ${(fav.metrics.p50Fps ?? fav.metrics.avgFps ?? 0).toFixed(1)} P50${fav.metrics.p1LowFps != null ? ` · ${fav.metrics.p1LowFps.toFixed(1)} 1% Low` : ''}`
+    : ''
+
+  const favoriteCard = fav ? `
+    <div class="bw-ai-card bw-ai-fav-card">
+      <div class="bw-ai-card-head">
+        <h4 class="bw-ai-card-title">★ ${esc(fav.label)}${favWhen ? ` <span class="bw-ai-diff-reason">(${esc(favWhen)})</span>` : ''}</h4>
+        <span class="bw-ai-pill ${fav.matchesCurrent ? 'star' : 'trial'}">
+          ${fav.matchesCurrent ? aiEsc('favoriteActiveBadge') : aiEsc('favoriteTrialBadge', fav.diffCountFromCurrent)}
+        </span>
+      </div>
+      ${favMetricsText ? `<div class="bw-ai-diff-reason" dir="ltr">★ ${esc(favMetricsText)}</div>` : ''}
+      ${fav.highlights.length ? `<div class="bw-ai-fav-chips">${fav.highlights.map(h => `<span class="bw-ai-pill" dir="ltr">${esc(h)}</span>`).join('')}</div>` : ''}
+      <div class="bw-ai-actions-row">
+        ${!fav.matchesCurrent ? `
+          <button type="button" class="btn sm primary" data-ai-action="restore-favorite"${busy ? ' disabled' : ''}>
+            ↩ ${busy && aiStore.busyAction === 'restore-fav' ? aiEsc('restoringFavorite') : aiEsc('restoreFavoriteBtn')}
+          </button>` : ''}
+        <button type="button" class="btn sm" data-ai-action="pin-favorite"${busy ? ' disabled' : ''}>
+          ★ ${busy && aiStore.busyAction === 'pin-fav' ? aiEsc('pinningFavorite') : (fav.matchesCurrent ? aiEsc('pinFavoriteBtn') : aiEsc('updateFavoriteBtn'))}
+        </button>
+        <button type="button" class="btn sm ghost" data-ai-action="clear-favorite"${busy ? ' disabled' : ''}>
+          ${aiEsc('clearFavoriteBtn')}
+        </button>
+      </div>
+    </div>` : `
+    <div class="bw-ai-card">
+      <div class="bw-ai-card-head">
+        <h4 class="bw-ai-card-title">★ ${aiEsc('favoriteHeading')}${renderNewBadge()}</h4>
+        <button type="button" class="btn sm" data-ai-action="pin-favorite"${busy ? ' disabled' : ''}>
+          ★ ${busy && aiStore.busyAction === 'pin-fav' ? aiEsc('pinningFavorite') : aiEsc('pinFavoriteBtn')}
+        </button>
+      </div>
+      <p class="bw-ai-diff-reason">${aiEsc('favoriteEmptyNote')}</p>
+    </div>`
+
   const planCard = plan ? `
     <div class="bw-ai-card">
       <div class="bw-ai-card-head">
-        <span class="bw-ai-pill accent">${esc(ar ? plan.goalLabelAr : plan.goalLabelEn)}</span>
+        <div class="bw-ai-actions-row">
+          <span class="bw-ai-pill accent">${esc(ar ? plan.goalLabelAr : plan.goalLabelEn)}</span>
+          ${plan.isExperimentalTrial ? `<span class="bw-ai-pill trial">🧪 ${aiEsc('experimentalTrialPill')}</span>` : ''}
+        </div>
         <span class="bw-ai-pill">${aiEsc('confidenceLabel', Math.round(plan.confidence * 100))} · ${esc(riskText(plan.risk))}</span>
       </div>
+      ${renderTrialComparisonBanner(plan, busy)}
       ${renderVramBar(plan)}
       ${renderDiffChecklist(plan, aiStore.selectedKeys, 'drawer', latestSessionFindings > 0)}
       ${plan.changes.length > 0 ? `
@@ -100,6 +145,7 @@ function renderOptimizeTab(): string {
   const cleanerOn = Boolean(launch?.backgroundCleaner)
   const cleanerMode = launch?.backgroundCleanerMode ?? 'confirm'
   const prepMode = launch?.prepareMode ?? 'balanced'
+  const preloadMode = launch?.preloadNoDepthMode ?? 'auto'
   const preWarmOn = Boolean(launch?.backgroundPreWarm)
   const defenderOk = v15State.defenderExcluded
 
@@ -135,6 +181,13 @@ function renderOptimizeTab(): string {
           </select>
         </div>
         <div class="bw-ai-card-head">
+          <span class="bw-ai-boost-lbl">${aiEsc('quickLaunchLabel')}</span>
+          <select class="select-native bw-ai-mini-sel" data-ai-v15-select="preloadNoDepthMode">
+            <option value="auto"${preloadMode === 'auto' ? ' selected' : ''}>${aiEsc('quickLaunchAuto')}</option>
+            <option value="drawn"${preloadMode === 'drawn' ? ' selected' : ''}>${aiEsc('quickLaunchDrawn')}</option>
+          </select>
+        </div>
+        <div class="bw-ai-card-head">
           <span class="bw-ai-boost-lbl">${esc(ar ? 'التسخين الخلفي الصامت للشيدرز' : 'Silent Background Pre-Warm')}</span>
           ${renderSwitchInline('data-ai-v15-bool="backgroundPreWarm"', preWarmOn, 'Silent Background Pre-Warm')}
         </div>
@@ -146,6 +199,7 @@ function renderOptimizeTab(): string {
     </div>`
 
   return `
+    ${favoriteCard}
     ${deviceCard}
     ${boostCard}
     <div class="bw-ai-card">
@@ -176,8 +230,29 @@ function renderOptimizeTab(): string {
 function renderMonitorTab(): string {
   const ar = isAr()
   const cfg = ensureAssistantConfig(state.config)
-  const sessions = aiStore.overview?.sessions ?? []
+  const ov = aiStore.overview
+  const sessions = ov?.sessions ?? []
   const latest = sessions.length ? sessions[sessions.length - 1] : null
+  const fav = ov?.favorite
+  const bestId = ov?.bestSessionId
+  const busy = aiStore.busyAction !== null
+
+  const quickBar = (ov?.canUndo || fav) ? `
+    <div class="bw-ai-card bw-ai-fav-card">
+      <div class="bw-ai-actions-row">
+        ${fav && !fav.matchesCurrent ? `
+          <button type="button" class="btn sm primary" data-ai-action="restore-favorite"${busy ? ' disabled' : ''}>
+            ↩ ${busy && aiStore.busyAction === 'restore-fav' ? aiEsc('restoringFavorite') : aiEsc('restoreFavoriteBtn')}
+          </button>` : ''}
+        ${ov?.canUndo ? `
+          <button type="button" class="btn sm" data-ai-action="undo-last"${busy ? ' disabled' : ''}>
+            ${busy && aiStore.busyAction === 'undo' ? aiEsc('undoing') : aiEsc('undoLast')}
+          </button>` : ''}
+        <button type="button" class="btn sm" data-ai-action="pin-favorite"${busy ? ' disabled' : ''}>
+          ★ ${fav ? aiEsc('updateFavoriteBtn') : aiEsc('pinFavoriteBtn')}
+        </button>
+      </div>
+    </div>` : ''
 
   const controlsCard = `
     <div class="bw-ai-card">
@@ -227,9 +302,11 @@ function renderMonitorTab(): string {
         : [...sessions].reverse().map(s => {
             const when = new Date(s.endedAt * 1000).toLocaleString(ar ? 'ar' : undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
             const fpsPart = s.metrics.avgFps != null ? ` · ${s.metrics.avgFps.toFixed(0)} FPS` : ''
+            const isBest = Boolean(bestId && s.id === bestId)
+            const isFavSession = Boolean(fav?.metrics?.sessionId && fav.metrics.sessionId === s.id)
             return `<div class="bw-ai-session-row">
               <div class="bw-ai-session-meta">
-                <strong>${esc(when)} · ${esc(formatSecs(s.durationSecs))}${esc(fpsPart)}</strong>
+                <strong>${esc(when)} · ${esc(formatSecs(s.durationSecs))}${esc(fpsPart)} ${isFavSession ? `<span class="bw-ai-pill star">★ ${aiEsc('favoriteHeading')}</span>` : isBest ? `<span class="bw-ai-pill star">★ ${aiEsc('bestRecordedPill')}</span>` : ''}</strong>
                 <span>${s.liveMonitored ? aiEsc('monitoredBadge') : aiEsc('postOnlyBadge')} · ${aiEsc('findingsHeading', s.findings.length)}</span>
               </div>
               <button type="button" class="btn sm" data-ai-action="open-session-rec" data-ai-session="${esc(s.id)}">${aiEsc('openRecommendBtn')}</button>
@@ -237,7 +314,7 @@ function renderMonitorTab(): string {
           }).join('')}
     </div>`
 
-  return controlsCard + latestCard + historyCard
+  return quickBar + controlsCard + latestCard + historyCard
 }
 
 function renderChatTab(): string {

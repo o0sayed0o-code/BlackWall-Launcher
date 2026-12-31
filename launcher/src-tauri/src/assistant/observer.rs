@@ -30,7 +30,7 @@ use crate::{
 };
 
 use super::{
-    apply::AuditEntry,
+    apply::{AuditEntry, FavoriteProfile},
     contracts::{EvidenceItem, Finding, Goal, RuntimeCaps, SessionMetrics, Severity},
     engine::{EngineInput, generate_plan},
     profile::{DeviceProfile, classify_device, detect_system_ram_bytes},
@@ -502,6 +502,7 @@ impl LiveObserver {
         runtime_caps: RuntimeCaps,
         recent_audit: &[AuditEntry],
         recent_sessions: &[SessionRecord],
+        favorite: Option<&FavoriteProfile>,
     ) -> SessionRecord {
         if let Some(pending) = self.pending_window.take() {
             self.commit_window(pending);
@@ -554,6 +555,8 @@ impl LiveObserver {
             recent_audit,
             recent_sessions,
             explicit_goal_request: false,
+            current_session_ended_at: Some(ended_at),
+            favorite,
         })
         .ok();
 
@@ -1449,6 +1452,7 @@ mod tests {
             RuntimeCaps::assumed_for_vendor(hw.vendor_id),
             &[],
             &[],
+            None,
         );
 
         let ids: Vec<&str> = rec.findings.iter().map(|f| f.id.as_str()).collect();
@@ -1497,6 +1501,7 @@ mod tests {
             RuntimeCaps::assumed_for_vendor(hw.vendor_id),
             &[],
             &[],
+            None,
         );
 
         let ids: Vec<&str> = rec.findings.iter().map(|f| f.id.as_str()).collect();
@@ -1537,6 +1542,7 @@ mod tests {
             RuntimeCaps::assumed_for_vendor(hw.vendor_id),
             &[],
             &[],
+            None,
         );
 
         assert!(
@@ -1581,6 +1587,7 @@ mod tests {
             RuntimeCaps::assumed_for_vendor(hw.vendor_id),
             &[],
             &[],
+            None,
         );
         assert!(
             rec.findings.iter().any(|f| f.id == "vram_eviction_thrash"),
@@ -1614,6 +1621,7 @@ mod tests {
             RuntimeCaps::assumed_for_vendor(hw.vendor_id),
             &[],
             &[],
+            None,
         );
 
         let throttle = rec

@@ -68,16 +68,47 @@ pub fn clear_sessions(base: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Privacy kill-switch: deletes all assistant state (sessions, undo stack, audit log).
+/// Privacy kill-switch: deletes all assistant state (sessions, undo stack, audit log, favorite).
 pub fn clear_all_assistant_data(base: &Path) -> Result<()> {
     let dir = base.join("assistant");
-    for file in ["sessions.json", "undo-stack.json", "audit-log.json"] {
+    for file in ["sessions.json", "undo-stack.json", "audit-log.json", "favorite.json"] {
         let p = dir.join(file);
         if p.exists() {
             let _ = fs::remove_file(p);
         }
     }
     Ok(())
+}
+
+/// Deterministically identifies the highest-performing non-crashed gameplay session
+/// in the local history (balanced across Median FPS, Avg FPS, 1% Low stability, and low stalls).
+pub fn best_recorded_session_id(sessions: &[SessionRecord]) -> Option<String> {
+    let mut best: Option<(f32, u64, &str)> = None;
+    for s in sessions {
+        let m = &s.metrics;
+        if m.crashed || m.gameplay_windows < 5 {
+            continue;
+        }
+        let Some(p50) = m.p50_fps.or(m.avg_fps) else {
+            continue;
+        };
+        let avg = m.avg_fps.unwrap_or(p50);
+        let p1 = m.p1_low_fps.unwrap_or(p50 * 0.5);
+        let stall_penalty = (m.pipeline_stalls as f32 * 0.015).min(3.0);
+        let ram_penalty = if m.max_vram_pressure > 0 { 2.0 } else { 0.0 };
+        let score = (p50 * 0.50) + (avg * 0.30) + (p1 * 0.20) - stall_penalty - ram_penalty;
+        let better = match best {
+            None => true,
+            Some((best_score, best_ended, _)) => {
+                score > best_score + 0.05
+                    || ((score - best_score).abs() <= 0.05 && s.ended_at > best_ended)
+            }
+        };
+        if better {
+            best = Some((score, s.ended_at, s.id.as_str()));
+        }
+    }
+    best.map(|(_, _, id)| id.to_owned())
 }
 
 #[cfg(test)]

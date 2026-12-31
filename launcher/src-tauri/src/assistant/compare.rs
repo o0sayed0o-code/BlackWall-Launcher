@@ -663,6 +663,8 @@ fn build_hybrid_plan(
         recent_audit: input.audit_log,
         recent_sessions: input.sessions,
         explicit_goal_request: true,
+        current_session_ended_at: None,
+        favorite: None,
     };
     enforce_vram_fit(device, &eng_input, &mut candidate_changes, &mut push_override_helper);
     candidate_changes.retain(|c| !is_effective_noop(input.config, input.active_values, c));
@@ -726,6 +728,8 @@ fn build_hybrid_plan(
         findings_used: findings.iter().map(|f| f.id.clone()).collect(),
         plan_hash: validated.plan_hash,
         created_at: now,
+        is_experimental_trial: false,
+        trial_comparison: None,
     })
 }
 

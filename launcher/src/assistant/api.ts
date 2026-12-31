@@ -10,6 +10,7 @@ import type {
   ChatMessage,
   Config,
   EffectCard,
+  FavoriteSummary,
   ModelDownloadProgress,
   PlanProposal,
   ProfileComparison,
@@ -51,6 +52,26 @@ export async function applyPlan(config: Config, request: ApplyRequest): Promise<
 
 export async function undoLastApply(config: Config): Promise<UndoOutcome> {
   return invoke<UndoOutcome>('assistant_undo_last', { config })
+}
+
+export async function pinFavorite(
+  config: Config,
+  label?: string,
+  sessionId?: string,
+): Promise<FavoriteSummary> {
+  return invoke<FavoriteSummary>('assistant_pin_favorite', {
+    config,
+    label: label ?? null,
+    sessionId: sessionId ?? null,
+  })
+}
+
+export async function restoreFavorite(config: Config): Promise<UndoOutcome> {
+  return invoke<UndoOutcome>('assistant_restore_favorite', { config })
+}
+
+export async function clearFavorite(): Promise<void> {
+  return invoke<void>('assistant_clear_favorite')
 }
 
 export async function explainSetting(key: string): Promise<EffectCard | null> {

@@ -39,6 +39,8 @@ const { shouldShowWhatsNew, WHATS_NEW_VERSION } = await import('../src/whats-new
 const { renderV15SpeedBoostSection, v15State } = await import('../src/v15-boost.ts')
 const { renderModHotkeyHelpStrip, renderModRowHotkeys } = await import('../src/mods-hotkeys.ts')
 const { renderModDetailPanel } = await import('../src/mods-catalog.ts')
+const { renderTrialComparisonBanner } = await import('../src/assistant/recommend.ts')
+const { aiStr } = await import('../src/assistant/copy.ts')
 
 test('What’s New modal gates once per v1.5.0 update and stays hidden during first run or once dismissed', () => {
   state.firstRunPending = false
@@ -186,5 +188,70 @@ test('Installed catalog mod details panel renders instant On/Off switch bound to
   assert.ok(html.includes('cat-inline-toggle'))
   assert.ok(html.includes('data-mod='))
   assert.ok(html.includes('checked'))
+  await setLanguage('en', null)
+})
+
+test('Favorite Anchor & Experimental Trial comparison banner renders restore/promote actions in EN & AR', async () => {
+  const basePlan = {
+    schema: 1,
+    planId: 'bw-handheld-trial',
+    goal: 'handheld',
+    goalLabelEn: 'Handheld',
+    goalLabelAr: 'المحمول',
+    deviceLabel: 'Legion Go',
+    formFactor: 'handheld',
+    changes: [],
+    fit: { beforeVerdict: 'fits', afterVerdict: 'fits', beforeGb: 6.5, afterGb: 6.5, budgetGb: 10.0 },
+    confidence: 0.94,
+    risk: 'safe',
+    alternatives: [],
+    advisories: [],
+    findingsUsed: [],
+    planHash: 'abc123',
+    createdAt: 1798692500,
+    isExperimentalTrial: true,
+    trialComparison: {
+      verdict: 'worse_than_favorite',
+      favoriteLabel: '07:44 Sweet Spot',
+      favoritePinnedAt: 1798692272,
+      favoriteAvgFps: 17.7,
+      favoriteP50Fps: 17.1,
+      favoriteP1LowFps: 9.4,
+      trialAvgFps: 17.2,
+      trialP50Fps: 18.2,
+      trialP1LowFps: 2.7,
+      headlineEn: 'Trial did not beat ★ 07:44 Sweet Spot',
+      headlineAr: 'التعديل التجريبي لم يتفوّق على تعديلك المفضّل ★ 07:44 Sweet Spot',
+      detailEn: 'Would you like to return to ★ Favorite in 1 click?',
+      detailAr: 'هل تريد العودة لتعديلك المفضّل بضغطة واحدة؟',
+      suggestRestoreFavorite: true,
+      suggestPromoteFavorite: false,
+    },
+  }
+
+  for (const lang of ['en', 'ar']) {
+    await setLanguage(lang, null)
+    const worseHtml = renderTrialComparisonBanner(basePlan, false)
+    assert.ok(worseHtml.includes('is-worse'))
+    assert.ok(worseHtml.includes('data-ai-action="restore-favorite"'))
+    assert.ok(!worseHtml.includes('data-ai-action="pin-favorite"'))
+    assert.ok(worseHtml.includes('17.7 FPS'))
+    assert.ok(worseHtml.includes('17.2 FPS'))
+    assert.ok(aiStr('experimentalTrialPill').length > 0)
+    assert.ok(aiStr('quickLaunchDrawn').length > 0)
+
+    const betterHtml = renderTrialComparisonBanner({
+      ...basePlan,
+      trialComparison: {
+        ...basePlan.trialComparison,
+        verdict: 'better_than_favorite',
+        suggestRestoreFavorite: true,
+        suggestPromoteFavorite: true,
+      },
+    }, false)
+    assert.ok(betterHtml.includes('is-better'))
+    assert.ok(betterHtml.includes('data-ai-action="pin-favorite"'))
+    assert.ok(betterHtml.includes('data-ai-action="restore-favorite"'))
+  }
   await setLanguage('en', null)
 })

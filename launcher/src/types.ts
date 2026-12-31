@@ -259,6 +259,24 @@ export interface PlanAdvisory {
   modName?: string
 }
 
+export interface TrialComparison {
+  verdict: 'experimental' | 'worse_than_favorite' | 'better_than_favorite' | 'matches_favorite' | string
+  favoriteLabel: string
+  favoritePinnedAt: number
+  favoriteAvgFps?: number | null
+  favoriteP50Fps?: number | null
+  favoriteP1LowFps?: number | null
+  trialAvgFps?: number | null
+  trialP50Fps?: number | null
+  trialP1LowFps?: number | null
+  headlineEn: string
+  headlineAr: string
+  detailEn: string
+  detailAr: string
+  suggestRestoreFavorite: boolean
+  suggestPromoteFavorite: boolean
+}
+
 export interface PlanProposal {
   schema: number
   planId: string
@@ -276,6 +294,8 @@ export interface PlanProposal {
   findingsUsed: string[]
   planHash: string
   createdAt: number
+  isExperimentalTrial?: boolean
+  trialComparison?: TrialComparison | null
 }
 
 export interface DeviceProfile {
@@ -432,6 +452,27 @@ export interface ChatMessage {
   timestamp: number
 }
 
+export interface FavoriteMetrics {
+  sessionId?: string | null
+  avgFps?: number | null
+  p50Fps?: number | null
+  p1LowFps?: number | null
+  vramPeakMb?: number | null
+  vramBudgetMb?: number | null
+  pipelineStalls?: number | null
+}
+
+export interface FavoriteSummary {
+  id: string
+  label: string
+  pinnedAt: number
+  profileName: string
+  metrics: FavoriteMetrics
+  highlights: string[]
+  matchesCurrent: boolean
+  diffCountFromCurrent: number
+}
+
 export interface AssistantOverview {
   profile: DeviceProfile
   modelStatus: ModelStatus
@@ -439,6 +480,8 @@ export interface AssistantOverview {
   canUndo: boolean
   auditCount: number
   kbCount: number
+  favorite?: FavoriteSummary | null
+  bestSessionId?: string | null
 }
 
 export interface ApplyRequest {

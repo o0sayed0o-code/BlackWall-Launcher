@@ -88,6 +88,33 @@ export function renderSessionMetricsStrip(session: SessionRecord): string {
   </div>`
 }
 
+export function renderTrialComparisonBanner(plan: PlanProposal, busy: boolean): string {
+  const cmp = plan.trialComparison
+  if (!cmp || cmp.verdict === 'matches_favorite') return ''
+  const ar = isAr()
+  const cls = cmp.verdict === 'worse_than_favorite'
+    ? 'is-worse'
+    : cmp.verdict === 'better_than_favorite'
+      ? 'is-better'
+      : ''
+  const favFps = cmp.favoriteAvgFps != null || cmp.favoriteP50Fps != null
+    ? `★ ${esc(cmp.favoriteLabel)}: ${(cmp.favoriteAvgFps ?? cmp.favoriteP50Fps ?? 0).toFixed(1)} FPS${cmp.favoriteP1LowFps != null ? ` (1% Low ${cmp.favoriteP1LowFps.toFixed(1)})` : ''}`
+    : `★ ${esc(cmp.favoriteLabel)}`
+  const trialFps = cmp.trialAvgFps != null || cmp.trialP50Fps != null
+    ? `🧪 ${ar ? 'التجربة' : 'Trial'}: ${(cmp.trialAvgFps ?? cmp.trialP50Fps ?? 0).toFixed(1)} FPS${cmp.trialP1LowFps != null ? ` (1% Low ${cmp.trialP1LowFps.toFixed(1)})` : ''}`
+    : ''
+  return `<div class="bw-ai-trial-banner ${cls}">
+    <div class="bw-ai-trial-title">${cmp.verdict === 'worse_than_favorite' ? '⚠ ' : cmp.verdict === 'better_than_favorite' ? '🏆 ' : '🧪 '}${esc(ar ? cmp.headlineAr : cmp.headlineEn)}</div>
+    <p class="bw-ai-diff-reason">${esc(ar ? cmp.detailAr : cmp.detailEn)}</p>
+    ${trialFps ? `<div class="bw-ai-trial-metrics"><span dir="ltr">${favFps}</span><span>vs</span><span dir="ltr">${trialFps}</span></div>` : ''}
+    ${(cmp.suggestRestoreFavorite || cmp.suggestPromoteFavorite) ? `
+      <div class="bw-ai-actions-row">
+        ${cmp.suggestRestoreFavorite ? `<button type="button" class="btn sm ${cmp.verdict === 'worse_than_favorite' ? 'primary' : ''}" data-ai-action="restore-favorite"${busy ? ' disabled' : ''}>↩ ${busy && aiStore.busyAction === 'restore-fav' ? aiEsc('restoringFavorite') : aiEsc('restoreFavoriteBtn')}</button>` : ''}
+        ${cmp.suggestPromoteFavorite ? `<button type="button" class="btn sm primary" data-ai-action="pin-favorite"${busy ? ' disabled' : ''}>★ ${busy && aiStore.busyAction === 'pin-fav' ? aiEsc('pinningFavorite') : aiEsc('updateFavoriteBtn')}</button>` : ''}
+      </div>` : ''}
+  </div>`
+}
+
 export function renderRecommendModal(): string {
   const session = aiStore.recommendSession
   if (!aiStore.recommendOpen || !session) {
@@ -100,6 +127,7 @@ export function renderRecommendModal(): string {
   const selectedCount = plan ? plan.changes.filter(c => selected.has(c.key)).length : 0
   const totalCount = plan ? plan.changes.length : 0
   const canUndo = !!aiStore.overview?.canUndo
+  const fav = aiStore.overview?.favorite
   const busy = aiStore.busyAction !== null
 
   const findingsHtml = session.findings.length
@@ -125,6 +153,7 @@ export function renderRecommendModal(): string {
           <p>${session.liveMonitored ? aiEsc('postSessionSubMonitored') : aiEsc('postSessionSubPost')}</p>
         </div>
         <div class="bw-ai-actions-row">
+          ${plan?.isExperimentalTrial ? `<span class="bw-ai-pill trial">🧪 ${aiEsc('experimentalTrialPill')}</span>` : ''}
           <span class="bw-ai-pill ${session.liveMonitored ? 'ok' : ''}">${session.liveMonitored ? aiEsc('monitoredBadge') : aiEsc('postOnlyBadge')}</span>
           <button type="button" class="btn sm ghost" data-ai-action="close-recommend" aria-label="${aiEsc('close')}">✕</button>
         </div>
@@ -133,6 +162,7 @@ export function renderRecommendModal(): string {
       <div class="bw-ai-modal-body">
         ${aiStore.banner ? `<div class="bw-ai-banner ${aiStore.banner.kind}">${esc(aiStore.banner.text)}</div>` : ''}
         ${renderSessionMetricsStrip(session)}
+        ${plan ? renderTrialComparisonBanner(plan, busy) : ''}
 
         <div class="bw-ai-card">
           <div class="bw-ai-card-head">
@@ -144,7 +174,10 @@ export function renderRecommendModal(): string {
 
         ${plan ? `<div class="bw-ai-card">
           <div class="bw-ai-card-head">
-            <span class="bw-ai-pill accent">${esc(ar ? plan.goalLabelAr : plan.goalLabelEn)}</span>
+            <div class="bw-ai-actions-row">
+              <span class="bw-ai-pill accent">${esc(ar ? plan.goalLabelAr : plan.goalLabelEn)}</span>
+              ${plan.isExperimentalTrial ? `<span class="bw-ai-pill trial">🧪 ${aiEsc('experimentalTrialPill')}</span>` : ''}
+            </div>
             <span class="bw-ai-pill">${aiEsc('confidenceLabel', Math.round(plan.confidence * 100))} · ${esc(riskText(plan.risk))}</span>
           </div>
           ${renderVramBar(plan)}
@@ -168,6 +201,13 @@ export function renderRecommendModal(): string {
             <button type="button" class="btn sm" data-ai-action="apply-modal-all"${busy ? ' disabled' : ''}>
               ${aiEsc('applyAll', totalCount)}
             </button>` : ''}
+          ${fav && !fav.matchesCurrent ? `
+            <button type="button" class="btn sm" data-ai-action="restore-favorite"${busy ? ' disabled' : ''}>
+              ↩ ${busy && aiStore.busyAction === 'restore-fav' ? aiEsc('restoringFavorite') : aiEsc('restoreFavoriteBtn')}
+            </button>` : ''}
+          <button type="button" class="btn sm" data-ai-action="pin-favorite" data-ai-session="${esc(session.id)}"${busy ? ' disabled' : ''}>
+            ★ ${fav ? aiEsc('updateFavoriteBtn') : aiEsc('pinFavoriteBtn')}
+          </button>
           ${canUndo ? `
             <button type="button" class="btn sm" data-ai-action="undo-last"${busy ? ' disabled' : ''}>
               ${busy && aiStore.busyAction === 'undo' ? aiEsc('undoing') : aiEsc('undoLast')}

@@ -7,6 +7,7 @@ import type { AssistantGoal, PlanProposal } from '../types'
 import {
   applyPlan,
   clearAllAssistantData,
+  clearFavorite,
   clearSessions,
   compareProfiles,
   downloadModel,
@@ -15,7 +16,9 @@ import {
   importModel,
   listenAssistantEvents,
   pickLocalGgufFile,
+  pinFavorite,
   proposePlan,
+  restoreFavorite,
   sendAssistantChat,
   switchActiveProfile,
   undoLastApply,
@@ -169,9 +172,11 @@ async function runApply(plan: PlanProposal, selected: Set<string>, asNewProfile:
       text: aiStr('appliedToast', outcome.appliedCount, outcome.activeProfile),
       kind: 'ok',
     }
+    const ov = await fetchAssistantOverview(state.config).catch(() => null)
+    if (ov) aiStore.overview = ov
     // Refresh proposed diff / comparison against the newly applied settings
     if (aiStore.drawerOpen && aiStore.activeTab === 'optimize') {
-      const updated = await proposePlan(state.config, aiStore.goal).catch(() => null)
+      const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
       if (updated) aiStore.setProposal(updated)
     }
     if (aiStore.compareOpen) {
@@ -241,12 +246,77 @@ async function runUndo(): Promise<void> {
     const outcome = await undoLastApply(state.config)
     aiStore.syncAfterApplyOrUndo(outcome)
     aiStore.banner = { text: aiStr('undoneToast', outcome.activeProfile), kind: 'ok' }
+    const ov = await fetchAssistantOverview(state.config).catch(() => null)
+    if (ov) aiStore.overview = ov
+    if (aiStore.drawerOpen && aiStore.activeTab === 'optimize') {
+      const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
+      if (updated) aiStore.setProposal(updated)
+    }
     if (aiStore.compareOpen) {
       const prevLeft = aiStore.compareData?.leftProfile
       const prevRight = aiStore.compareData?.rightProfile
       const updatedCmp = await compareProfiles(state.config, prevLeft, prevRight).catch(() => null)
       if (updatedCmp) aiStore.setComparison(updatedCmp)
     }
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function runPinFavorite(sessionId?: string): Promise<void> {
+  if (!state.config) return
+  aiStore.busyAction = 'pin-fav'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const fav = await pinFavorite(state.config, undefined, sessionId)
+    if (aiStore.overview) aiStore.overview.favorite = fav
+    aiStore.banner = { text: aiStr('pinnedFavoriteToast', fav.label), kind: 'ok' }
+    const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
+    if (updated) aiStore.setProposal(updated)
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function runRestoreFavorite(): Promise<void> {
+  if (!state.config) return
+  aiStore.busyAction = 'restore-fav'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    const outcome = await restoreFavorite(state.config)
+    aiStore.syncAfterApplyOrUndo(outcome)
+    aiStore.banner = { text: aiStr('restoredFavoriteToast'), kind: 'ok' }
+    const ov = await fetchAssistantOverview(state.config).catch(() => null)
+    if (ov) aiStore.overview = ov
+    const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
+    if (updated) aiStore.setProposal(updated)
+  } catch (err) {
+    aiStore.banner = { text: String(err), kind: 'error' }
+  } finally {
+    aiStore.busyAction = null
+    refreshAssistantUi()
+  }
+}
+
+async function runClearFavorite(): Promise<void> {
+  if (!state.config) return
+  aiStore.busyAction = 'clear-fav'
+  aiStore.banner = null
+  refreshAssistantUi()
+  try {
+    await clearFavorite()
+    if (aiStore.overview) aiStore.overview.favorite = null
+    aiStore.banner = { text: aiStr('clearedFavoriteToast'), kind: 'ok' }
+    const updated = await proposePlan(state.config, aiStore.goal, false).catch(() => null)
+    if (updated) aiStore.setProposal(updated)
   } catch (err) {
     aiStore.banner = { text: String(err), kind: 'error' }
   } finally {
@@ -394,6 +464,15 @@ function wireAssistantDomEvents(host: HTMLDivElement): void {
         break
       case 'undo-last':
         await runUndo()
+        break
+      case 'pin-favorite':
+        await runPinFavorite(actionEl.dataset.aiSession)
+        break
+      case 'restore-favorite':
+        await runRestoreFavorite()
+        break
+      case 'clear-favorite':
+        await runClearFavorite()
         break
       case 'open-session-rec': {
         const id = actionEl.dataset.aiSession
