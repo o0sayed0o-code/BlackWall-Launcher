@@ -4,8 +4,8 @@
 
 (() => {
   let lang = 'en';
-  let activeScenario = 'rtx-vram';
-  let activeArch = 'nvidia';
+  let activeScenario = 'favorite-anchor';
+  let activeArch = 'shaders';
   let mods = [];
   let activeCategory = 'all';
   let onlyAuto = false;
@@ -46,6 +46,24 @@
   };
 
   const AI_SCENARIOS = {
+    'favorite-anchor': {
+      tag_en: 'NEW in v1.5.0 · ★ Favorite Baseline & Trial Mode', tag_ar: 'جديد في v1.5.0 · التعديل المفضّل ★ ووضع التجربة',
+      title_en: '★ Favorite Anchor + Inline Comparison (Zero Nagging)', title_ar: 'تثبيت التعديل المفضّل ★ + مقارنة فورية بدون إزعاج',
+      metrics: [
+        { k: '★ Favorite Baseline', v: '37.41 s Boot · 11.0 1% Low', cls: 'ok' },
+        { k: 'Free RAM (Cleaner)', v: '6,030 MB · 0 Skips', cls: 'ok' },
+        { k: 'Active Verdict', v: 'Preference Kept · Alert on Hazards', cls: 'ok' }
+      ],
+      diffs: [
+        { key: 'favorite_anchor', label_en: '★ Favorite Baseline (Local Only)', label_ar: '★ التعديل المفضّل (محلي بالكامل)', from: 'Unpinned', to: 'Pinned · ★ Best Recorded' },
+        { key: 'trial_compare', label_en: '⇄ Compare ★ Favorite vs AI', label_ar: '⇄ مقارنة ★ المفضّل مقابل AI', from: 'Guesswork', to: '3-Column Table + Keep / Try' },
+        { key: 'dismiss_learning', label_en: 'Dismiss / Restore Memory', label_ar: 'تعلّم من الإغلاق أو الاستعادة', from: 'Repeats Nag', to: 'Silent Until Real Hazard (VRAM ≥ 92%)' }
+      ],
+      note_en: 'Pin your sharpest real-world configuration as ★ Favorite. Future AI tweaks are labeled "🧪 Experimental Trial", offer an inline 3-column comparison, remember both Restore ★ Favorite and Dismiss so they never nag you, and still wake up immediately on real hazards (VRAM ≥ 92%, OOM, or crashes).',
+      note_ar: 'ثبّت أفضل إعداد مجرّب لديك كـ ★ التعديل المفضّل. أي اقتراح لاحق يظهر بشارة «🧪 تعديل تجريبي» مع جدول مقارنة مباشر من 3 أعمدة، ويتعلّم من زر الاستعادة أو الإغلاق ليحترم اختيارك بدون إزعاج مع بقائه متيقّظاً لأي خطر حقيقي (VRAM ≥ 92% أو كراش).',
+      guards_en: ['✓ Local-Only favorite.json', '✓ Wait-for-New-Session Guard', '✓ Zero-Cost Tweaks Protected', '✓ Active Hazard Wakeup'],
+      guards_ar: ['✓ ملف favorite.json محلي لكل مستخدم', '✓ منع التصعيد قبل جلسة جديدة', '✓ حماية التعديلات صفرية التكلفة', '✓ تنبيه فوري عند المخاطر الحقيقية']
+    },
     'rtx-vram': {
       tag_en: 'NVIDIA RTX 4060 · 8 GB VRAM', tag_ar: 'NVIDIA RTX 4060 · ذاكرة 8 GB',
       title_en: 'WDDM VRAM Eviction Thrash Detected', title_ar: 'رصد طرد ذاكرة VRAM (WDDM Eviction)',
@@ -121,16 +139,33 @@
   };
 
   const ARCH_PANELS = {
-    nvidia: [
+    shaders: [
       {
-        h_en: '9.5 GiB Ray Reconstruction Guard', h_ar: 'حماية Ray Reconstruction عند 9.5 GiB',
-        p_en: 'Automatically defers DLSS Ray Reconstruction on 8–10 GB NVIDIA RTX cards during Frame Gen or VRAM recovery with 15 s hysteresis hold, plus opt-in Force On override.',
-        p_ar: 'يؤجّل DLSS Ray Reconstruction تلقائياً على كروت 8–10 GB عند ضغط الذاكرة مع ثبات 15 ثانية لمنع التذبذب، مع خيار Force On اختياري.'
+        h_en: 'Smart BLAKE3 Skip & Quick Launch (Drawn)', h_ar: 'تخطّي BLAKE3 الذكي والإقلاع السريع (Drawn)',
+        p_en: 'Re-scans warm caches in 1.8 s and defers unvisited depth-only pipelines (preloadNoDepthMode = drawn), cutting Boot → render phases from 87.6–92.1 s down to 37.41 s (2.4× faster).',
+        p_ar: 'يعيد فحص الكاش الدافئ خلال 1.8 ثانية ويؤجّل البايبلاينز غير المرسومة (drawn)، مما يقلّص إجمالي الإقلاع من 87.6–92.1 ثانية إلى 37.41 ثانية (أسرع 2.4×).'
       },
       {
-        h_en: 'Streamline DLSS-G Cleanup & Pre-Alloc', h_ar: 'تحرير Streamline الفوري والتهيئة المسبقة',
-        p_en: 'Explicitly calls slFreeResources to reclaim VRAM when disabling DLSS-G, plus opt-in LARP_FG_AHEAD=1 pre-allocation during menus to eliminate first-frame hitches.',
-        p_ar: 'يستدعي slFreeResources لتحرير VRAM فور إيقاف توليد الإطارات، مع خيار التهيئة المسبقة لمنع التقطيع في أول إطار.'
+        h_en: 'Pre-Warm + Parallel PSO Deserialization', h_ar: 'تسخين الكاش المسبق + فك التشفير المتوازي',
+        p_en: 'Warms cache blobs asynchronously into Windows page cache before Play and deserializes PSOs across parallel threads—slashing render phases hold from 12.8 s to 0.167 s (74× faster).',
+        p_ar: 'يسخّن ملفات الكاش في خلفية ويندوز قبل اللعب ويفكّ بايبلاينز D3D12 بالتوازي — ليخفض توقّف render phases من 12.8 ثانية إلى 0.167 ثانية (أسرع 74×).'
+      },
+      {
+        h_en: 'Background App Cleaner + OneDrive Guard', h_ar: 'منظّف الخلفية + حماية OneDrive الصارمة',
+        p_en: 'Opt-in pre-launch RAM cleaner frees up to 6,030 MB (0 preload skips) with silent/confirm modes, auto-relaunch on exit, and immutable OneDrive / Cloud Files protection (zero 0xC0000006 crashes).',
+        p_ar: 'منظّف اختياري قبل اللعب يحرّر حتى 6,030 MB رام (0 تخطّيات) مع إعادة فتح تلقائية بعد اللعب وحماية مطلقة لخدمات ويندوز وOneDrive لمنع كراش 0xC0000006.'
+      }
+    ],
+    nvidia: [
+      {
+        h_en: '9.5 GiB Ray Reconstruction + Model E + ≥ 32 Jitter', h_ar: 'حماية Ray Reconstruction + Model E + ≥ 32 Jitter',
+        p_en: 'Defers DLSS Ray Reconstruction on 8–10 GB NVIDIA RTX cards with 15 s hysteresis hold, upgrades jitter phase count to ≥ 32, and selects Model E from Balanced up (plus Force On override).',
+        p_ar: 'يؤجّل DLSS Ray Reconstruction تلقائياً على كروت 8–10 GB بثبات 15 ثانية، ويرقّي Jitter إلى ≥ 32 ويعتمد Model E من Balanced فأعلى لتقليل التشويش والـ ghosting.'
+      },
+      {
+        h_en: 'Profile-Aware DXCache & Streamline Cleanup', h_ar: 'كاش DXCache لكل بروفايل وتحرير Streamline الفوري',
+        p_en: 'Separates driver PSO caches per console/graphics profile (dx_cache_<console>_<graphics>), calls slFreeResources on DLSS-G disable, and offers opt-in LARP_FG_AHEAD=1 pre-allocation.',
+        p_ar: 'يفصل كاش السائق حسب كل بروفايل لمنع إبطال الكاش عند التبديل، ويستدعي slFreeResources فور إيقاف DLSS-G مع خيار التهيئة المسبقة.'
       },
       {
         h_en: 'WDDM Eviction Guard & Compact Heaps', h_ar: 'حماية طرد VRAM والـ Heaps المدمجة',
@@ -140,9 +175,9 @@
     ],
     amd: [
       {
-        h_en: 'Untouched Stable AMD Baseline', h_ar: 'مسار AMD المستقر بلا تعديلات تجريبية مكسورة',
-        p_en: 'Intentionally excludes unstable experimental AMD hacks so RDNA 2/3 desktops and Ryzen Z1 Extreme / Radeon 780M handhelds stay rock-solid.',
-        p_ar: 'يستبعد التعديلات التجريبية غير المستقرة لكروت AMD لتبقى بطاقات RDNA 2/3 وأجهزة Ryzen Z1 Extreme / 780M بأعلى استقرار.'
+        h_en: 'Crisp Classic AMD + UMA VRAM Recognition', h_ar: 'مسار AMD النقي + قراءة ميزانية UMA الحقيقية',
+        p_en: 'Suppresses over-aggressive Series S -1.5 negative mip bias on AMD and recognizes real observed DXGI UMA VRAM budgets (e.g. 9.76 GB on Legion Go / ROG Ally) with zero false 6 GB warnings.',
+        p_ar: 'يوقف تحيّز mip السلبي (-1.5) على Series S للحفاظ على نقاوة الخامات على AMD، ويقرأ ميزانية UMA الحقيقية (مثل 9.76 GB على Legion Go) بلا تحذيرات 6 GB خاطئة.'
       },
       {
         h_en: 'Prepare Shaders RAM Guard (Default On)', h_ar: 'حماية الرام أثناء تحضير الشيدرز (افتراضي)',
