@@ -113,7 +113,7 @@ pub(super) fn capital(text: &str) -> String {
 
 pub(super) fn groups(tab: Tab) -> &'static [Group] {
     match tab {
-        Tab::Graphics => &[IMAGE, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
+        Tab::Graphics => &[IMAGE, VISION, SMOOTHNESS, DETAIL, EFFECTS, EXPERIMENTAL],
         Tab::Display => &[SCREEN, BRIGHTNESS, CAMERA, OVERLAYS],
         Tab::Controls => CONTROLS,
         Tab::KeyBindings => BINDINGS,
@@ -463,6 +463,34 @@ options! {
         "rain_fix" => row("Rain fix",
             "Brings back missing rain in free roam. Missions and cutscenes keep their own rain."),
     }
+    VISION("Black Wall Vision") {
+        "vision_enabled" => row("Black Wall Vision",
+            "On/Off switch for Black Wall's native D3D12 clarity, dehaze, and skin-safe color engine. Zero shader changes; HUD stays untouched."),
+        "vision_preset" => row("Vision profile",
+            "Vivid Clear, XeSS Crystal Detail, Photoreal Filmic, Vice Neon, AMD FSR Rescue, or Custom.")
+            .when(|v| v("vision_enabled") > 0.0),
+        "vision_split" => row("Split-Screen Before | After",
+            "Splits the screen live: Original on the left, Black Wall Vision on the right.")
+            .when(|v| v("vision_enabled") > 0.0),
+        "vision_split_pos" => row("Split divider position",
+            "Moves the live Before | After divider line across the screen.")
+            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_split") > 0.0),
+        "vision_denoise" => row("Anti-dither de-noise",
+            "Smooths FSR/RT grain on hair, skin, and glass without blurring real edges (Custom profile).")
+            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_preset") == 5.0),
+        "vision_clarity" => row("Luma clarity & detail",
+            "Adds hue-preserving micro-contrast and anti-ringing detail with zero color halos (Custom profile).")
+            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_preset") == 5.0),
+        "vision_contrast" => row("Filmic dehaze & contrast",
+            "Removes washed-out grey haze and deepens blacks while protecting highlights (Custom profile).")
+            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_preset") == 5.0),
+        "vision_vibrance" => row("Skin-safe vibrance",
+            "Enriches muted colors while protecting natural human skin tones (Custom profile).")
+            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_preset") == 5.0),
+        "vision_warmth" => row("Colour warmth",
+            "Cooler (-) or warmer (+) white balance with constant luminance (Custom profile).")
+            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_preset") == 5.0),
+    }
     EXPERIMENTAL("Experimental") {
         "neural_rendering" => row("Neural Rendering",
             "DLSS 5 lighting for RTX GPUs. Needs Windows and an upscaler. Uses a lot of GPU power and VRAM. \
@@ -766,6 +794,12 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
         ("neural_rendering_style", "natural") => "Natural",
         ("neural_rendering_style", "standard") => "Standard",
         ("neural_rendering_style", "cinematic") => "Cinematic",
+        ("vision_preset", "vivid_clear") => "Vivid Clear",
+        ("vision_preset", "xess_crystal") => "XeSS Crystal Detail",
+        ("vision_preset", "photoreal") => "Photoreal Filmic",
+        ("vision_preset", "vice_neon") => "Vice Neon",
+        ("vision_preset", "fsr_rescue") => "AMD FSR Rescue",
+        ("vision_preset", "custom") => "Custom",
         (_, "linear") => "Linear",
         (_, "quadratic") => "Quadratic",
         (_, "auto") => "Auto",
@@ -802,7 +836,7 @@ pub(super) fn kind(def: &Setting) -> Kind {
 pub(super) fn order(def: &Setting) -> Vec<usize> {
     let mut indices: Vec<_> = (0..def.choices.len()).collect();
     // Identifiers follow launcher order, not numeric magnitude.
-    if matches!(def.key, "neural_rendering_style" | "panel_key" | "menu_key" | "first_person_key") {
+    if matches!(def.key, "neural_rendering_style" | "vision_preset" | "panel_key" | "menu_key" | "first_person_key") {
         return indices;
     }
     indices.sort_unstable_by(|&a, &b| def.choices[a].value.total_cmp(&def.choices[b].value));

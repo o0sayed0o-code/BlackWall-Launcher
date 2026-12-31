@@ -193,6 +193,84 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
             }
             assert_eq!(pixel(source, Layer::Overlay, hdr)?, overlay);
         }
+
+        // Black Wall Vision live WARP GPU verification (SDR + HDR10 + Skin Protection + Split-Screen)
+        let vision_zero = crate::vision::VisionParams {
+            strengths: crate::vision::VisionStrengths {
+                denoise: 0.0,
+                clarity: 0.0,
+                contrast: 0.0,
+                vibrance: 0.0,
+                warmth: 0.0,
+            },
+            split_enabled: false,
+            split_pos: 0.5,
+            color_filter_reduction: 0.0,
+        };
+        let muted_teal = [0.22_f32, 0.44_f32, 0.48_f32, 1.0_f32];
+        let natural_skin = [0.68_f32, 0.50_f32, 0.40_f32, 1.0_f32];
+        let got_zero = pixel(muted_teal, Layer::Vision(vision_zero), false)?;
+        for ch in 0..3 {
+            assert!(
+                (got_zero[ch] - muted_teal[ch]).abs() < 0.001,
+                "zero-strength vision must preserve pixel: {got_zero:?} vs {muted_teal:?}"
+            );
+        }
+
+        // Vivid Clear boosts muted teal chroma noticeably while protecting human skin tones
+        let vivid = crate::vision::VisionParams {
+            strengths: crate::vision::Preset::VividClear.params(),
+            split_enabled: false,
+            split_pos: 0.5,
+            color_filter_reduction: 0.0,
+        };
+        let teal_out = pixel(muted_teal, Layer::Vision(vivid), false)?;
+        let skin_out = pixel(natural_skin, Layer::Vision(vivid), false)?;
+        for px in [teal_out, skin_out] {
+            assert!(px.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0));
+        }
+        let sat = |c: [f32; 4]| {
+            let mx = c[0].max(c[1]).max(c[2]);
+            let mn = c[0].min(c[1]).min(c[2]);
+            (mx - mn) / mx.max(1e-4)
+        };
+        let teal_gain = sat(teal_out) - sat(muted_teal);
+        let skin_gain = sat(skin_out) - sat(natural_skin);
+        assert!(
+            teal_gain > 0.04,
+            "muted teal should become noticeably fresher: gain={teal_gain:.4}"
+        );
+        assert!(
+            skin_gain < teal_gain,
+            "skin protection must limit skin saturation gain ({skin_gain:.4}) below teal ({teal_gain:.4})"
+        );
+
+        // HDR10 PQ Vision stays finite and valid
+        let hdr_sample = [0.45_f32, 0.52_f32, 0.58_f32, 1.0_f32];
+        let hdr_out = pixel(hdr_sample, Layer::Vision(vivid), true)?;
+        assert!(hdr_out.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0));
+
+        // Split-Screen Before | After: left side (uv=0.5 < split=0.8) stays unmodified; right side (uv=0.5 > split=0.2) is enhanced
+        let mut split_left = vivid;
+        split_left.split_enabled = true;
+        split_left.split_pos = 0.80;
+        let left_px = pixel(muted_teal, Layer::Vision(split_left), false)?;
+        for ch in 0..3 {
+            assert!(
+                (left_px[ch] - muted_teal[ch]).abs() < 0.001,
+                "left side of split-screen must remain original: {left_px:?}"
+            );
+        }
+        let mut split_right = vivid;
+        split_right.split_enabled = true;
+        split_right.split_pos = 0.20;
+        let right_px = pixel(muted_teal, Layer::Vision(split_right), false)?;
+        for ch in 0..3 {
+            assert!(
+                (right_px[ch] - teal_out[ch]).abs() < 0.001,
+                "right side of split-screen must match enhanced vision: {right_px:?} vs {teal_out:?}"
+            );
+        }
     }
     Ok(())
 }

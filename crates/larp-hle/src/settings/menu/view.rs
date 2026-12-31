@@ -120,7 +120,19 @@ fn value(opt: &Opt, number: Option<f64>) -> String {
     if let Some(c) = opt.def.choices.iter().find(|c| (c.value - v).abs() < 1e-4) {
         return catalog::choice(opt.def.key, c.text).into_owned();
     }
-    if opt.def.target == OptionTarget::ColorFilter {
+    if opt.def.target == OptionTarget::ColorFilter
+        || matches!(
+            opt.def.target,
+            OptionTarget::Vision(
+                larp_game::settings::VisionOption::SplitPos
+                    | larp_game::settings::VisionOption::Denoise
+                    | larp_game::settings::VisionOption::Clarity
+                    | larp_game::settings::VisionOption::Contrast
+                    | larp_game::settings::VisionOption::Vibrance
+                    | larp_game::settings::VisionOption::Warmth
+            )
+        )
+    {
         return format!("{v:.0}%");
     }
     if opt.def.target == OptionTarget::PanelScale {

@@ -481,6 +481,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         | Target::StickSensitivity(_)
         | Target::StickCurve(_)
         | Target::Controller(_)
+        | Target::Vision(_)
         | Target::PerfAlerts => None,
         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
@@ -596,6 +597,20 @@ fn ours(def: &Setting, value: Option<f64>) {
         Target::CrowdDensity => crate::population::set_crowd(value.map(|v| v as f32)),
         Target::TrafficDensity => crate::population::set_traffic(value.map(|v| v as f32)),
         Target::ColorFilter => larp_gpu::color_filter::ask(value),
+        Target::Vision(opt) => {
+            use larp_game::settings::VisionOption as V;
+            match opt {
+                V::Enabled => larp_gpu::vision::ask_enabled(value),
+                V::Preset => larp_gpu::vision::ask_preset(value),
+                V::Split => larp_gpu::vision::ask_split(value),
+                V::SplitPos => larp_gpu::vision::ask_split_pos(value),
+                V::Denoise => larp_gpu::vision::ask_denoise(value),
+                V::Clarity => larp_gpu::vision::ask_clarity(value),
+                V::Contrast => larp_gpu::vision::ask_contrast(value),
+                V::Vibrance => larp_gpu::vision::ask_vibrance(value),
+                V::Warmth => larp_gpu::vision::ask_warmth(value),
+            }
+        }
         Target::RainFix => RAIN_FIX.store(value.map_or(0, |v| if v == 0.0 { 1 } else { 2 }), Ordering::Relaxed),
         Target::PanelKey(_) | Target::PanelScale => panels::apply(def, value),
         Target::StickSensitivity(stick) => sticks::set_sensitivity(stick, value.unwrap_or(1.0)),
@@ -656,6 +671,7 @@ fn ours_status(def: &Setting) -> String {
         Target::TrafficDensity => crate::population::traffic_status(),
         Target::PerfAlerts => larp_gpu::overlay::advisor::status(),
         Target::ColorFilter => larp_gpu::color_filter::status(),
+        Target::Vision(_) => larp_gpu::vision::status(),
         Target::Controller(ControllerOption::TriggerStrength) => match crate::modules::gameinput::trigger_strength_default() {
             10 => String::new(),
             0 => "Default: the launcher's Trigger strength, off.".into(),
@@ -1182,6 +1198,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::ColorFilter
+            | Target::Vision(_)
             | Target::PanelScale
             | Target::PerfOverlay
             | Target::PanelKey(_)
@@ -1245,6 +1262,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::ColorFilter
+            | Target::Vision(_)
             | Target::PanelScale
             | Target::PerfOverlay
             | Target::PanelKey(_)

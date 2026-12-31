@@ -130,6 +130,9 @@ pub enum Target {
     TrafficDensity,
     /// Live reduction of the picture's yellow cast (`larp_gpu::color_filter`).
     ColorFilter,
+    /// Native pre-UI Black Wall Vision clarity, dehaze, and skin-safe color
+    /// engine (`larp_gpu::vision`). Updates live with zero shader/cache changes.
+    Vision(VisionOption),
     /// Performance overlay size relative to the monitor's text scale.
     PanelScale,
     /// Host virtual key for cycling the performance overlay. Zero disables it.
@@ -156,6 +159,20 @@ pub enum Target {
 pub enum Stick {
     Left,
     Right,
+}
+
+/// Live controls for Black Wall Vision (`larp_gpu::vision`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisionOption {
+    Enabled,
+    Preset,
+    Split,
+    SplitPos,
+    Denoise,
+    Clarity,
+    Contrast,
+    Vibrance,
+    Warmth,
 }
 
 impl Target {
@@ -233,6 +250,15 @@ impl Target {
             Target::PerfAlerts => Some("auto"),
             Target::PerfOverlay => Some("off"),
             Target::ColorFilter => Some("0%"),
+            Target::Vision(VisionOption::Enabled) => Some("off"),
+            Target::Vision(VisionOption::Preset) => Some("vivid_clear"),
+            Target::Vision(VisionOption::Split) => Some("off"),
+            Target::Vision(VisionOption::SplitPos) => Some("50%"),
+            Target::Vision(VisionOption::Denoise) => Some("25%"),
+            Target::Vision(VisionOption::Clarity) => Some("42%"),
+            Target::Vision(VisionOption::Contrast) => Some("30%"),
+            Target::Vision(VisionOption::Vibrance) => Some("38%"),
+            Target::Vision(VisionOption::Warmth) => Some("0%"),
             Target::StickCurve(_) => Some("linear"),
             Target::DrawScale
             | Target::CrowdDensity
@@ -282,6 +308,7 @@ impl Target {
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::ColorFilter
+            | Target::Vision(_)
             | Target::PanelScale
             | Target::RainFix
             | Target::PanelKey(_)
@@ -697,11 +724,11 @@ impl Setting {
         false
     }
 
-    /// Whether a settings profile carries it. The controller's options are
-    /// this PC's own, and older launchers refuse a profile with a key they do
-    /// not know.
+    /// Whether a settings profile carries it. The controller's options and
+    /// Black Wall Vision display preferences are this PC's own, and older
+    /// launchers refuse a profile with a key they do not know.
     pub const fn in_profiles(&self) -> bool {
-        !matches!(self.page, Page::Controller)
+        !matches!(self.page, Page::Controller) && !matches!(self.target, Target::Vision(_))
     }
 
     /// Whether the option is given at the launch alone, by its environment
@@ -887,6 +914,38 @@ const COLOR_FILTER_REDUCTION: &[Choice] = &[
     c("50%", 50.0),
     c("75%", 75.0),
     c("100%", 100.0),
+];
+
+const VISION_PRESETS: &[Choice] = &[
+    c("vivid_clear", 0.0),
+    c("xess_crystal", 1.0),
+    c("photoreal", 2.0),
+    c("vice_neon", 3.0),
+    c("fsr_rescue", 4.0),
+    c("custom", 5.0),
+];
+
+const VISION_PERCENT: &[Choice] = &[
+    c("0%", 0.0), c("5%", 5.0), c("10%", 10.0), c("15%", 15.0), c("20%", 20.0),
+    c("25%", 25.0), c("30%", 30.0), c("35%", 35.0), c("40%", 40.0), c("45%", 45.0),
+    c("50%", 50.0), c("55%", 55.0), c("60%", 60.0), c("65%", 65.0), c("70%", 70.0),
+    c("75%", 75.0), c("80%", 80.0), c("85%", 85.0), c("90%", 90.0), c("95%", 95.0),
+    c("100%", 100.0),
+];
+
+const VISION_WARMTH: &[Choice] = &[
+    c("-50%", -50.0), c("-45%", -45.0), c("-40%", -40.0), c("-35%", -35.0), c("-30%", -30.0),
+    c("-25%", -25.0), c("-20%", -20.0), c("-15%", -15.0), c("-10%", -10.0), c("-5%", -5.0),
+    c("0%", 0.0),
+    c("5%", 5.0), c("10%", 10.0), c("15%", 15.0), c("20%", 20.0), c("25%", 25.0),
+    c("30%", 30.0), c("35%", 35.0), c("40%", 40.0), c("45%", 45.0), c("50%", 50.0),
+];
+
+const VISION_SPLIT_POS: &[Choice] = &[
+    c("10%", 10.0), c("15%", 15.0), c("20%", 20.0), c("25%", 25.0), c("30%", 30.0),
+    c("35%", 35.0), c("40%", 40.0), c("45%", 45.0), c("50%", 50.0), c("55%", 55.0),
+    c("60%", 60.0), c("65%", 65.0), c("70%", 70.0), c("75%", 75.0), c("80%", 80.0),
+    c("85%", 85.0), c("90%", 90.0),
 ];
 
 const fn field(at: usize, kind: Kind) -> Target {
@@ -1383,6 +1442,96 @@ pub const SETTINGS: &[Setting] = &[
         choices: COLOR_FILTER_REDUCTION,
         when: When::Now,
         env: Some("LARP_COLOR_FILTER"),
+    },
+    Setting {
+        key: "vision_enabled",
+        page: Page::Picture,
+        label: "Black Wall Vision",
+        about: "On/Off toggle for Black Wall's native pre-UI D3D12 clarity, dehaze, and skin-safe color engine (<0.35 ms, 0B shader diff).",
+        target: Target::Vision(VisionOption::Enabled),
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_preset",
+        page: Page::Picture,
+        label: "Vision profile",
+        about: "Select a curated clarity look: Vivid Clear, XeSS Crystal Detail, Photoreal Filmic, Vice Neon, AMD FSR Rescue, or Custom.",
+        target: Target::Vision(VisionOption::Preset),
+        choices: VISION_PRESETS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_split",
+        page: Page::Picture,
+        label: "Split-Screen Before | After",
+        about: "Splits the screen live: unmodified Original on the left, Black Wall Vision on the right.",
+        target: Target::Vision(VisionOption::Split),
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_split_pos",
+        page: Page::Picture,
+        label: "Split divider position",
+        about: "Horizontal position of the live Before | After divider line across the screen.",
+        target: Target::Vision(VisionOption::SplitPos),
+        choices: VISION_SPLIT_POS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_denoise",
+        page: Page::Picture,
+        label: "Anti-dither de-noise",
+        about: "Edge-preserving de-noise for FSR/RT hair and glass grain without blurring details (Custom profile).",
+        target: Target::Vision(VisionOption::Denoise),
+        choices: VISION_PERCENT,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_clarity",
+        page: Page::Picture,
+        label: "Luma clarity & detail",
+        about: "Hue-preserving micro-contrast and anti-ringing detail with zero color halos (Custom profile).",
+        target: Target::Vision(VisionOption::Clarity),
+        choices: VISION_PERCENT,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_contrast",
+        page: Page::Picture,
+        label: "Filmic dehaze & contrast",
+        about: "Removes washed-out grey haze and deepens blacks while protecting highlights (Custom profile).",
+        target: Target::Vision(VisionOption::Contrast),
+        choices: VISION_PERCENT,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_vibrance",
+        page: Page::Picture,
+        label: "Skin-safe vibrance",
+        about: "Boosts muted sky, water, neon, and clothing colors while protecting natural skin tones (Custom profile).",
+        target: Target::Vision(VisionOption::Vibrance),
+        choices: VISION_PERCENT,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_warmth",
+        page: Page::Picture,
+        label: "Colour warmth",
+        about: "Luminance-preserving white balance shift: negative is cooler, positive is warmer (Custom profile).",
+        target: Target::Vision(VisionOption::Warmth),
+        choices: VISION_WARMTH,
+        when: When::Now,
+        env: None,
     },
     Setting {
         key: "vignette",

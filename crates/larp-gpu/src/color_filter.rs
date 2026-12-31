@@ -31,8 +31,9 @@ pub fn status() -> String {
 }
 
 fn unavailable(reason: impl std::fmt::Display) {
+    crate::vision::set_unavailable(true);
     if !UNAVAILABLE.swap(true, Ordering::Relaxed) {
-        tracing::warn!(%reason, "colour filter: showing the unmodified picture");
+        tracing::warn!(%reason, "colour filter / vision: showing the unmodified picture");
     }
 }
 
@@ -58,8 +59,11 @@ impl Filter {
         format: DXGI_FORMAT,
     ) -> Option<Arc<HostTexture>> {
         let percent = reduction_percent();
+        let reduction = f32::from(percent) / 100.0;
+        let vision = crate::vision::active_params(reduction);
+        let active = vision.is_some() || percent != 0;
         if self.fence.is_none() {
-            if percent == 0 {
+            if !active {
                 return None;
             }
             // SAFETY: a fence for our own lists on the graphics queue.
@@ -79,7 +83,7 @@ impl Filter {
                 "colour filter: device removed while checking the submission fence"
             ));
         }
-        if percent == 0 {
+        if !active {
             if finished >= self.sent {
                 *self = Self::default();
             }
@@ -117,6 +121,10 @@ impl Filter {
             },
         };
         let (work, sent) = &mut self.lists[index];
+        let layer = match vision {
+            Some(vp) => crate::planes::Layer::Vision(vp),
+            None => crate::planes::Layer::Corrected(reduction),
+        };
         let target = record(
             host,
             work,
@@ -125,7 +133,7 @@ impl Filter {
             format,
             kind.view,
             &mut self.output,
-            percent,
+            layer,
         )?;
         // Like NR, read after the title's compute work and before it reuses the picture.
         if let Err(error) = host.run_own_over_picture(&work.list, fence, self.sent + 1) {
@@ -136,6 +144,7 @@ impl Filter {
         self.sent += 1;
         *sent = self.sent;
         UNAVAILABLE.store(false, Ordering::Relaxed);
+        crate::vision::set_unavailable(false);
         Some(target)
     }
 }
@@ -148,7 +157,7 @@ fn record(
     format: DXGI_FORMAT,
     view: DXGI_FORMAT,
     output: &mut Option<Arc<HostTexture>>,
-    percent: u8,
+    layer: crate::planes::Layer,
 ) -> Option<Arc<HostTexture>> {
     if output.is_none() {
         let target = match nr::texture(
@@ -192,7 +201,7 @@ fn record(
         format,
         &scene.texture,
         view,
-        crate::planes::Layer::Corrected(f32::from(percent) / 100.0),
+        layer,
     );
     // SAFETY: the list is still open and the pass leaves the target in RENDER_TARGET.
     unsafe { list.ResourceBarrier(&[transition(&target.texture, render, common)]) };

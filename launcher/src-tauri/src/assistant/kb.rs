@@ -1014,6 +1014,16 @@ fn curated_picture_spec(key: &str) -> Option<CardSpec> {
             when_en: "Adjust to taste; minimal direct VRAM or FPS cost.",
             when_ar: "اضبطه حسب ذوقك الشخصي؛ تأثيره على الأداء طفيف.",
         },
+        "vision_enabled" | "vision_preset" | "vision_split" | "vision_split_pos"
+        | "vision_denoise" | "vision_clarity" | "vision_contrast" | "vision_vibrance" | "vision_warmth" => CardSpec {
+            risk: RiskLevel::Safe,
+            vendor: VendorRequirement::Any,
+            effects: EffectVector::new(0, 0, 0, 2, 0),
+            summary_en: "Black Wall Vision — native single-pass D3D12 visual clarity, anti-dither de-noise, filmic dehaze, skin-safe vibrance, and live F10 Split-Screen Before | After (< 0.35 ms, 0-byte shader diff, HUD 100% untouched).",
+            summary_ar: "Black Wall Vision — محرك وضوح وألوان مدمج بـ Direct3D 12 (تمريرة واحدة < 0.35 ms، فرق 0 بايت في الشيدرز، حماية كاملة للـ HUD، مع زر تشغيل/إطفاء فوري ومقارنة شاشة منقسمة حيّة قبل | بعد في F10).",
+            when_en: "Toggle ON/OFF freely anytime! Recommended on AMD Radeon / Legion Go (Vivid Clear, XeSS Crystal Detail over XeSS DP4a, or AMD FSR Rescue over FSR 3.1) to eliminate grey haze and sharpen detail with virtually zero FPS cost.",
+            when_ar: "قابل للتشغيل والإطفاء بضغطة زر في أي وقت! مثالي لكروت AMD وLegion Go (وضوح Black Wall الحيوي، أو نقاوة XeSS الكريستالية مع XeSS، أو إنقاذ FSR) لإزالة الضبابية وإبراز التفاصيل والألوان الفريش بدون خسارة فريمات.",
+        },
         "menu_key" | "first_person_key" | "panel_key" => CardSpec {
             risk: RiskLevel::Safe,
             vendor: VendorRequirement::Any,

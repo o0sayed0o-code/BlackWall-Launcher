@@ -34,6 +34,15 @@ cbuffer Params : register(b0) {
     float paper_white_nits;
     uint flags;
     float reduction;
+    float inv_w;
+    float inv_h;
+    float v_denoise;
+    float v_clarity;
+    float v_contrast;
+    float v_vibrance;
+    float v_warmth;
+    float v_split_pos;
+    float _pad;
 };
 struct Corner {
     float4 at : SV_Position;
@@ -59,6 +68,146 @@ float4 correct_scene(Corner c) : SV_Target {
         if (lift > 0.0 || srgb_view)
             col.rgb = hdr ? nits_to_pq(rgb) : linear_to_srgb(rgb);
     }
+    return col;
+}
+float3 bw_to_lin(float3 raw, bool hdr, bool srgb_view, float hdr_scale) {
+    if (hdr) return max(pq_to_nits(raw) / hdr_scale, 0.0);
+    return srgb_view ? max(raw, 0.0) : srgb_to_linear(saturate(raw));
+}
+float3 bw_from_lin(float3 lin, bool hdr, float hdr_scale) {
+    if (hdr) return nits_to_pq(max(lin, 0.0) * hdr_scale);
+    return linear_to_srgb(saturate(lin));
+}
+float bw_luma(float3 lin, bool hdr) {
+    float3 w = hdr ? float3(0.2627, 0.6780, 0.0593) : float3(0.2126, 0.7152, 0.0722);
+    return max(dot(lin, w), 0.0);
+}
+float4 vision_scene(Corner c) : SV_Target {
+    bool hdr = (flags & 1u) != 0u;
+    bool srgb_view = (flags & 4u) != 0u;
+    bool split_on = (flags & 8u) != 0u;
+    float hdr_scale = max(paper_white_nits, 80.0);
+    float4 col = plane.Sample(stretch, c.uv);
+
+    if (split_on) {
+        float edge = clamp(inv_w * 1.5, 0.0010, 0.0030);
+        if (abs(c.uv.x - v_split_pos) <= edge) {
+            float3 line_rgb = hdr ? nits_to_pq(float3(1.0, 1.0, 1.0) * hdr_scale * 1.15) : float3(0.92, 0.95, 1.0);
+            return float4(line_rgb, col.a);
+        }
+        if (c.uv.x < v_split_pos) {
+            if (srgb_view && !hdr) col.rgb = linear_to_srgb(saturate(col.rgb));
+            return col;
+        }
+    }
+
+    float3 lin = bw_to_lin(col.rgb, hdr, srgb_view, hdr_scale);
+    float2 dx = float2(inv_w, 0.0);
+    float2 dy = float2(0.0, inv_h);
+
+    // Stage 1: Edge-preserving anti-dither bilateral de-noise + 1px taps shared with clarity
+    bool need_taps = (v_denoise > 0.001) || (v_clarity > 0.001);
+    float3 n_lin = lin, s_lin = lin, e_lin = lin, w_lin = lin;
+    if (need_taps) {
+        n_lin = bw_to_lin(plane.Sample(stretch, c.uv - dy).rgb, hdr, srgb_view, hdr_scale);
+        s_lin = bw_to_lin(plane.Sample(stretch, c.uv + dy).rgb, hdr, srgb_view, hdr_scale);
+        e_lin = bw_to_lin(plane.Sample(stretch, c.uv + dx).rgb, hdr, srgb_view, hdr_scale);
+        w_lin = bw_to_lin(plane.Sample(stretch, c.uv - dx).rgb, hdr, srgb_view, hdr_scale);
+    }
+    if (v_denoise > 0.001) {
+        float lc = sqrt(bw_luma(lin, hdr));
+        float ln = sqrt(bw_luma(n_lin, hdr));
+        float ls = sqrt(bw_luma(s_lin, hdr));
+        float le = sqrt(bw_luma(e_lin, hdr));
+        float lw = sqrt(bw_luma(w_lin, hdr));
+        float sigma = 0.032 + 0.052 * v_denoise;
+        float inv_s2 = 1.0 / (sigma * sigma);
+        float wn = exp(-((ln - lc) * (ln - lc)) * inv_s2);
+        float ws = exp(-((ls - lc) * (ls - lc)) * inv_s2);
+        float we = exp(-((le - lc) * (le - lc)) * inv_s2);
+        float ww = exp(-((lw - lc) * (lw - lc)) * inv_s2);
+        float wsum = 1.0 + wn + ws + we + ww;
+        float3 smooth_lin = (lin + n_lin * wn + s_lin * ws + e_lin * we + w_lin * ww) / wsum;
+        lin = lerp(lin, smooth_lin, v_denoise * 0.68);
+    }
+
+    // Stage 2: Luma-only micro-contrast & anti-ringing clarity (zero colored halos)
+    if (v_clarity > 0.001) {
+        float lc = sqrt(bw_luma(lin, hdr));
+        float ln = sqrt(bw_luma(n_lin, hdr));
+        float ls = sqrt(bw_luma(s_lin, hdr));
+        float le = sqrt(bw_luma(e_lin, hdr));
+        float lw = sqrt(bw_luma(w_lin, hdr));
+        float avg4 = 0.25 * (ln + ls + le + lw);
+        float mn = min(lc, min(min(ln, ls), min(le, lw)));
+        float mx = max(lc, max(max(ln, ls), max(le, lw)));
+        float lobe = max(mx - mn, 0.0);
+        // Anti-ringing clamp bounds fine sharpen proportionally to local contrast
+        float fine = clamp(lc - avg4, -0.35 * lobe, 0.35 * lobe);
+
+        // Wide diagonal taps (2.5 px) for genuine 3D local micro-contrast
+        float2 d2 = float2(inv_w * 2.5, inv_h * 2.5);
+        float l_ne = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
+        float l_nw = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(-d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
+        float l_se = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
+        float l_sw = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(-d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
+        float wide = clamp(lc - 0.25 * (l_ne + l_nw + l_se + l_sw), -0.10, 0.10);
+
+        float shadow_guard = smoothstep(0.03, 0.16, lc);
+        float hi_guard = 1.0 / (1.0 + 0.30 * lc * lc);
+        float delta_p = v_clarity * shadow_guard * hi_guard * (fine * 0.95 + wide * 0.42);
+        float new_p = max(lc + delta_p, 0.0);
+        float scale = (lc > 1e-4) ? ((new_p * new_p) / max(lc * lc, 1e-5)) : 1.0;
+        lin *= clamp(scale, 0.65, 1.55);
+    }
+
+    // Stage 3: Filmic black-point dehaze & highlight-safe S-curve contrast
+    if (v_contrast > 0.001) {
+        float l0 = bw_luma(lin, hdr);
+        float dehaze = 0.014 * v_contrast * exp(-l0 * 5.0);
+        float l_dh = max(l0 - dehaze, 0.0);
+        // Smooth S-curve around mid-grey (0.18 linear) with HDR shoulder preservation
+        float t = l_dh / (l_dh + 0.35);
+        float s_delta = (t - 0.34) * t * (1.0 - t) * (1.35 * v_contrast);
+        float l1 = max(l_dh + s_delta * (1.0 / (1.0 + 0.5 * l_dh)), 0.0);
+        float c_scale = (l0 > 1e-5) ? (l1 / l0) : 1.0;
+        lin *= clamp(c_scale, 0.60, 1.45);
+    }
+
+    // Legacy optional yellow-cast reduction (if also set)
+    if (reduction > 0.001) {
+        float lift = reduction * clamp(min(lin.r, lin.g) - lin.b, 0.0, 0.30 * lin.b);
+        lin += lift * (float3(0.0, 0.0, 1.0) - (hdr ? 0.0593 : 0.0722));
+        lin = max(lin, 0.0);
+    }
+
+    // Stage 4a: Luminance-preserving color warmth balance
+    if (abs(v_warmth) > 0.001) {
+        float l_before = bw_luma(lin, hdr);
+        lin.r *= (1.0 + 0.14 * v_warmth);
+        lin.b *= (1.0 - 0.14 * v_warmth);
+        float l_after = bw_luma(lin, hdr);
+        if (l_after > 1e-5) lin *= (l_before / l_after);
+    }
+
+    // Stage 4b: Skin-safe perceptual vibrance (boosts muted colors, protects skin tones)
+    if (v_vibrance > 0.001) {
+        float3 p = hdr ? (lin / (1.0 + lin)) : pow(saturate(lin), 1.0 / 2.2);
+        float mx = max(p.r, max(p.g, p.b));
+        float mn = min(p.r, min(p.g, p.b));
+        float sat = (mx > 1e-4) ? ((mx - mn) / mx) : 0.0;
+        float rb = max(p.r - p.b, 1e-4);
+        float gb = max(p.g - p.b, 0.0);
+        float hue_ratio = gb / rb;
+        float is_warm = step(p.g, p.r) * step(p.b, p.g);
+        float skin_hue = smoothstep(0.14, 0.28, hue_ratio) * (1.0 - smoothstep(0.68, 0.84, hue_ratio));
+        float skin_mask = is_warm * skin_hue * smoothstep(0.04, 0.14, rb) * (1.0 - smoothstep(0.45, 0.68, sat));
+        float boost = v_vibrance * 0.68 * (1.0 - sat) * (1.0 - 0.78 * skin_mask);
+        float l_now = bw_luma(lin, hdr);
+        lin = max(lerp(float3(l_now, l_now, l_now), lin, 1.0 + boost), 0.0);
+    }
+
+    col.rgb = bw_from_lin(lin, hdr, hdr_scale);
     return col;
 }
 float4 texel(Corner c) : SV_Target {
@@ -138,7 +287,7 @@ impl Pass {
                     Constants: D3D12_ROOT_CONSTANTS {
                         ShaderRegister: 0,
                         RegisterSpace: 0,
-                        Num32BitValues: 3,
+                        Num32BitValues: 12,
                     },
                 },
                 ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
@@ -211,7 +360,11 @@ impl Pass {
         use windows::core::s;
         let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
         // The regular scene and UI shaders contain no correction math or branch.
-        let entry = if kind == PassKind::Corrected { s!("correct_scene") } else { s!("texel") };
+        let entry = match kind {
+            PassKind::Corrected => s!("correct_scene"),
+            PassKind::Vision => s!("vision_scene"),
+            PassKind::Scene | PassKind::Overlay => s!("texel"),
+        };
         let ps = crate::host::compile(SOURCE, entry, s!("ps_5_1"))?;
         let blend = kind == PassKind::Overlay;
         let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
@@ -260,6 +413,7 @@ enum PassKind {
     Scene,
     Overlay,
     Corrected,
+    Vision,
 }
 
 impl Layer {
@@ -268,6 +422,7 @@ impl Layer {
             Self::Scene => PassKind::Scene,
             Self::Overlay => PassKind::Overlay,
             Self::Corrected(_) => PassKind::Corrected,
+            Self::Vision(_) => PassKind::Vision,
         }
     }
 }
@@ -276,6 +431,7 @@ pub(crate) enum Layer {
     Scene,
     Overlay,
     Corrected(f32),
+    Vision(crate::vision::VisionParams),
 }
 
 /// Records into `list`, a list of the layer's own, the draw of `plane`
@@ -340,21 +496,54 @@ fn draw(
         } else {
             0
         };
-        let reduction = if let Layer::Corrected(strength) = layer {
-            if matches!(
-                viewed,
-                DXGI_FORMAT_R8G8B8A8_UNORM_SRGB | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
-            ) {
-                flags |= 4;
-            }
-            strength
-        } else {
-            0.0
-        };
+        let is_srgb_view = matches!(
+            viewed,
+            DXGI_FORMAT_R8G8B8A8_UNORM_SRGB | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
+        );
+        let (reduction, v_denoise, v_clarity, v_contrast, v_vibrance, v_warmth, v_split_pos) =
+            match layer {
+                Layer::Corrected(strength) => {
+                    if is_srgb_view {
+                        flags |= 4;
+                    }
+                    (strength, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.5_f32)
+                }
+                Layer::Vision(vp) => {
+                    if is_srgb_view {
+                        flags |= 4;
+                    }
+                    if vp.split_enabled {
+                        flags |= 8;
+                    }
+                    (
+                        vp.color_filter_reduction,
+                        vp.strengths.denoise,
+                        vp.strengths.clarity,
+                        vp.strengths.contrast,
+                        vp.strengths.vibrance,
+                        vp.strengths.warmth,
+                        vp.split_pos,
+                    )
+                }
+                Layer::Scene | Layer::Overlay => {
+                    (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.5_f32)
+                }
+            };
+        let inv_w = 1.0_f32 / (size[0].max(1) as f32);
+        let inv_h = 1.0_f32 / (size[1].max(1) as f32);
         let constants = [
             crate::hdr::paper_white().to_bits(),
             flags,
             reduction.to_bits(),
+            inv_w.to_bits(),
+            inv_h.to_bits(),
+            v_denoise.to_bits(),
+            v_clarity.to_bits(),
+            v_contrast.to_bits(),
+            v_vibrance.to_bits(),
+            v_warmth.to_bits(),
+            v_split_pos.to_bits(),
+            0u32,
         ];
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
         list.OMSetRenderTargets(1, Some(&target), false, None);
@@ -386,6 +575,7 @@ fn color_filter_and_overlay_shader_compiles() {
     crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1")).unwrap();
     crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1")).unwrap();
     crate::host::compile(SOURCE, s!("correct_scene"), s!("ps_5_1")).unwrap();
+    crate::host::compile(SOURCE, s!("vision_scene"), s!("ps_5_1")).unwrap();
 }
 
 #[cfg(all(test, windows))]

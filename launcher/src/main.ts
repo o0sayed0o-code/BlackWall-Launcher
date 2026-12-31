@@ -121,6 +121,13 @@ import {
   type V15LaunchKey,
   updateV15LaunchOption,
 } from './v15-boost'
+import {
+  type VisionSettingKey,
+  selectVisionPreset,
+  setVisionEnabled,
+  setVisionSlider,
+  setVisionSplit,
+} from './v16-vision'
 import { maybeShowWhatsNew } from './whats-new'
 import { showRow, stepRow } from './pages/settings/selector'
 
@@ -152,6 +159,12 @@ function wireEvents(): void {
     try {
       if (button.dataset.aiExplain) {
         triggerExplainForKey(button.dataset.aiExplain, button)
+        return
+      }
+      if (button.dataset.v16VisionPreset) {
+        selectVisionPreset(button.dataset.v16VisionPreset, () => {
+          if (state.tab === 'Settings') drawSettingsTabContent()
+        })
         return
       }
       if (button.dataset.v15Action) {
@@ -335,6 +348,18 @@ function wireEvents(): void {
       void updateV15LaunchOption(key, target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
         refreshAssistantUi()
+      })
+    } else if (target.dataset.v16VisionEnabled && target instanceof HTMLInputElement) {
+      setVisionEnabled(target.checked, () => {
+        if (state.tab === 'Settings') drawSettingsTabContent()
+      })
+    } else if (target.dataset.v16VisionSplit && target instanceof HTMLInputElement) {
+      setVisionSplit(target.checked, () => {
+        if (state.tab === 'Settings') drawSettingsTabContent()
+      })
+    } else if (target.dataset.v16VisionSlider && target instanceof HTMLInputElement) {
+      setVisionSlider(target.dataset.v16VisionSlider as VisionSettingKey, Number(target.value), () => {
+        if (state.tab === 'Settings') drawSettingsTabContent()
       })
     } else if (target.dataset.v15Select && target instanceof HTMLSelectElement) {
       const key = target.dataset.v15Select as V15LaunchKey

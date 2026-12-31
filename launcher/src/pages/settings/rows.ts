@@ -18,6 +18,7 @@ import { renderLauncherRows } from '../settings-launcher-rows'
 import { renderAssistantLauncherSection } from '../../assistant/controls-rows'
 import { renderV14StabilitySection } from '../../v14-stability-rows'
 import { renderV15SpeedBoostSection } from '../../v15-boost'
+import { renderV16VisionSection } from '../../v16-vision'
 import { renderPresetRow, consoleField, renderConsoleProfileControl } from './presets'
 import type { Section } from './sections'
 
@@ -103,6 +104,7 @@ function fields(keys: string[], filtering = false): string {
     // The launcher never sets the light details for a Linux runner.
     if (key === 'gpuCrashAuto' && state.boot?.platform?.profile === false) return ''
     if (!filtering) {
+      if (key.startsWith('vision_')) return ''
       if (hdrSliderFields.includes(key) && settingValue('hdr') !== 'on') return ''
       if (key === 'panel_scale' && ['default', 'off'].includes(settingValue('perf_overlay'))) return ''
       if (key === 'useMfgUnlocker' && !unlockerRelevant()) return ''
@@ -176,8 +178,14 @@ export function renderSection(section: Section, filtering: boolean): string {
     }
     case 'graphics':
       // Presets sit above the list. Search still finds them as a row.
-      if (!filtering) return fields(['console']) +
-        groups.graphics!.slice(1).map(([label, keys]) => group(label, fields(keys))).join('')
+      if (!filtering) {
+        const g = groups.graphics!.slice(1)
+        const [imageGroup, ...restGroups] = g
+        return fields(['console']) +
+          group(imageGroup[0], fields(imageGroup[1])) +
+          renderV16VisionSection() +
+          restGroups.map(([label, keys]) => group(label, fields(keys))).join('')
+      }
       return groups.graphics!.map(([label, keys]) => group(label, fields(keys, filtering))).join('')
     case 'advanced':
       return groups.advanced!.map(([label, keys]) => group(label, fields(keys, filtering))).join('') +

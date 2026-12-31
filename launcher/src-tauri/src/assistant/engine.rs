@@ -50,6 +50,15 @@ const ZERO_FPS_COST_KEYS: &[&str] = &[
     "backgroundCleanerMode",
     "prepareRamGuard",
     "frame_pacing",
+    "vision_enabled",
+    "vision_preset",
+    "vision_split",
+    "vision_split_pos",
+    "vision_denoise",
+    "vision_clarity",
+    "vision_contrast",
+    "vision_vibrance",
+    "vision_warmth",
 ];
 
 fn is_zero_fps_cost_key(key: &str) -> bool {

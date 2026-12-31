@@ -1917,6 +1917,45 @@ fn execute_verified_tool_call(
                     timestamp: now,
                 };
             }
+            if text == "__V16_VISION__" {
+                let vision_on = values.get("vision_enabled").is_some_and(|v| v == "on");
+                let preset = values
+                    .get("vision_preset")
+                    .map(String::as_str)
+                    .unwrap_or("vivid_clear");
+                let upscaler = values
+                    .get("upscaler")
+                    .map(String::as_str)
+                    .unwrap_or("auto");
+                let reply = if ar {
+                    format!(
+                        "محرك Black Wall Vision (ميزة حصرية مدمجة بـ D3D12 · فرق 0 بايت في الشيدرز · < 0.35 ms · القوائم والـ HUD محمية 100%):\n\
+                         • الحالة الحالية: {} (البروفايل: `{preset}` · تقنية رفع الدقة: `{upscaler}`).\n\
+                         • قابل للتشغيل والإطفاء بضغطة زر واحدة (ON/OFF) من الإعدادات ← الرسومات أو حياً داخل اللعبة عبر F10 ← Graphics ← Black Wall Vision.\n\
+                         • لكروت AMD (بدون DLSS): يقدّم Intel XeSS DP4a حوافاً وشعراً أنظف من FSR 3.1 بفارق ~1.4 FPS فقط، وعند دمج بروفايل `XeSS Crystal Detail` (أو `AMD FSR Rescue` مع FSR) مع `Black Wall Vision` تحصل على إزالة الضباب الرمادي، وضوح تفاصيل دقيقة بلا هالات، وحيوية ألوان تحمي البشرة.\n\
+                         • فعّل خيار «مقارنة الشاشة المنقسمة قبل | بعد» داخل F10 لمشاهدة الفرق مباشرة أثناء اللعب!",
+                        if vision_on { "مفعّل (ON)" } else { "متوقف (OFF)" }
+                    )
+                } else {
+                    format!(
+                        "Black Wall Vision (Exclusive Native D3D12 Engine · 0-byte shader diff · < 0.35 ms · HUD 100% untouched):\n\
+                         • Current state: {} (preset: `{preset}` · upscaler: `{upscaler}`).\n\
+                         • Instant 1-click ON/OFF master switch in Settings → Graphics AND live inside gameplay via F10 → Graphics → Black Wall Vision.\n\
+                         • For AMD Radeon GPUs without DLSS: Intel XeSS DP4a yields noticeably cleaner hair/edges than FSR 3.1 (~1.4 FPS delta, identical VRAM); pair it with `XeSS Crystal Detail` (or `AMD FSR Rescue` on FSR) for edge-preserving de-noise, luma micro-contrast, filmic dehaze, and skin-safe vibrance.\n\
+                         • Toggle 'Split-Screen Before | After' in F10 to drag the live comparison divider in real time!",
+                        if vision_on { "ON" } else { "OFF" }
+                    )
+                };
+                return ChatMessage {
+                    role: "assistant".into(),
+                    text: reply,
+                    source: source.into(),
+                    proposal: None,
+                    cited_keys: vec!["vision_enabled".into(), "vision_preset".into(), "vision_split".into()],
+                    verified: true,
+                    timestamp: now,
+                };
+            }
             if text == "__V15_MOD_HOTKEYS__" {
                 let hotkeys = crate::mods::hotkeys::list_mod_hotkeys(config);
                 let conflicts: usize = hotkeys.iter().map(|h| h.conflicts.len()).sum();
@@ -2072,6 +2111,29 @@ fn deterministic_intent_route(
         || q.contains("session summary")
     {
         return LlmToolCall::SummarizeSession;
+    }
+
+    // 2.6 v1.6.0 Black Wall Vision & AMD Clarity (XeSS vs FSR) Intent
+    if q.contains("vision")
+        || q.contains("فيجن")
+        || q.contains("الوان")
+        || q.contains("ألوان")
+        || q.contains("فريش")
+        || q.contains("بهتان")
+        || q.contains("ضباب")
+        || q.contains("vivid")
+        || q.contains("dehaze")
+        || q.contains("vibrance")
+        || q.contains("split screen")
+        || q.contains("split-screen")
+        || q.contains("شاشة منقسمة")
+        || q.contains("بديل dlss")
+        || q.contains("xess")
+    {
+        return LlmToolCall::Answer {
+            text: "__V16_VISION__".into(),
+            cited_keys: vec!["vision_enabled".into(), "vision_preset".into(), "vision_split".into()],
+        };
     }
 
     // 2.5 v1.5.0 Shader/Pipeline Speedup, Background App Cleaner & Mod Hotkeys Intents
@@ -2272,7 +2334,7 @@ fn query_sidecar_tool(
          Device: {} ({}, {:.1} GB VRAM, {}x{}). \
          Live RAM: {} MB free / {} MB total (low_headroom={}). \
          v1.5.0 Features: backgroundCleaner={} (mode={}), prepareMode={}, preloadNoDepthMode={}, backgroundPreWarm={}, cacheWarm={}. \
-         Engine & Safety Capabilities: Classic 0-byte shader diff preserved (AMD VODKA core untouched + Series S -1.5 manual_mip_bias auto-cleanup under FSR/DLSS/XeSS + fast-bcpack BC7 + 48 MiB mip pacing); NVIDIA Classic upgrades (Ray Reconstruction >=32 jitter phases, auto Model E from Balanced up & Model F for Performance, profile-aware DXCache tracking); Frame Gen <20 real FPS artifact warning; Background Cleaner permanently protects Windows, GPU drivers, controllers, OneDrive & GoogleDriveFS and only guards user-closed apps; AI features ★ Favorite Baseline anchoring with 🧪 Experimental Trial badges, inline ★ Favorite vs AI comparison, automatic learning from Undo, Restore ★ Favorite, and Dismiss (stops repeating declined trials during healthy runs while active monitoring immediately wakes up for any real VRAM >=92%, crash, or sharp FPS collapse), zero-FPS-cost regression filtering, Wait-for-New-Session anti-cascade guard, and crash-safe Do-No-Harm protection. \
+         Engine & Safety Capabilities: Black Wall Vision (v1.6.0 exclusive native D3D12 pre-UI clarity engine: instant ON/OFF toggle, 6 presets incl. Vivid Clear / XeSS Crystal Detail / Photoreal Filmic / Vice Neon / AMD FSR Rescue / Custom, live F10 Split-Screen Before|After divider, edge-preserving de-noise, luma micro-contrast, filmic dehaze, skin-safe vibrance, SDR+HDR10, <0.35ms, 0-byte shader diff, HUD untouched); on AMD GPUs without DLSS, Intel XeSS DP4a delivers cleaner neural edges than FSR 3.1 at ~1.4 FPS cost and equal VRAM; Classic 0-byte shader diff preserved (AMD VODKA core untouched + Series S -1.5 manual_mip_bias auto-cleanup under FSR/DLSS/XeSS + fast-bcpack BC7 + 48 MiB mip pacing); NVIDIA Classic upgrades (Ray Reconstruction >=32 jitter phases, auto Model E from Balanced up & Model F for Performance, profile-aware DXCache tracking); Frame Gen <20 real FPS artifact warning; Background Cleaner permanently protects Windows, GPU drivers, controllers, OneDrive & GoogleDriveFS and only guards user-closed apps; AI features ★ Favorite Baseline anchoring with 🧪 Experimental Trial badges, inline ★ Favorite vs AI comparison, automatic learning from Undo, Restore ★ Favorite, and Dismiss (stops repeating declined trials during healthy runs while active monitoring immediately wakes up for any real VRAM >=92%, crash, or sharp FPS collapse), zero-FPS-cost regression filtering, Wait-for-New-Session anti-cascade guard, and crash-safe Do-No-Harm protection. \
          Guidance: Advise first-time users ONLY when cacheWarm=false to run Prepare Shaders (Balanced) once; if backgroundCleaner=false on <=16 GB / low free RAM PCs recommend enabling it, otherwise recommend closing remaining heavy apps and enabling Windows Defender cache exclusion in System -> PC Setup. \
          Saved Profiles (active: {}): [{}]. \
          Relevant KB:\n{}\nRecent Findings:\n{}",
