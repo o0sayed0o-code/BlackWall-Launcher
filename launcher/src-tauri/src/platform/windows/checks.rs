@@ -2,7 +2,7 @@ pub(crate) use super::pagefile::check_pagefile;
 use crate::{
     config::Config,
     pcsetup::{
-        Check, Facts, Status, check_game_files, check_preset, check_shader_replace, cpu_check,
+        Check, Facts, Status, check_game_files, check_preset_effective, check_shader_replace, cpu_check,
         setup_runner,
     },
     process::command,
@@ -701,13 +701,51 @@ pub(crate) fn check_dxr(facts: &Facts, exe: Option<&Path>) -> Option<Check> {
 }
 
 /// Every check, for the launcher's config and the settings it read.
-pub(crate) fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+pub(crate) fn run_checks(base: &Path, config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
     let facts = facts(setup_runner(&config.paths.larp_exe).ok());
     let procs = processes();
     let mut checks = vec![check_gpu(&facts)];
     checks.extend(check_driver(&facts));
     checks.extend(check_dxr(&facts, setup_runner(&config.paths.larp_exe).ok()));
-    checks.extend(check_preset(&facts, console, texture));
+
+    // Use real observed DXGI/UMA VRAM budget when available (prevents false 6 GB texture-drop
+    // warnings on shared-memory APUs like Legion Go / ROG Ally) and respect a healthy pinned ★ Favorite.
+    let observed_vram = config
+        .paths
+        .data_dir
+        .is_absolute()
+        .then(|| crate::settings::load_vram_observed(&config.paths.data_dir))
+        .flatten()
+        .filter(|o| o.gpu == facts.gpu);
+    let effective_vram_gb = observed_vram
+        .as_ref()
+        .map(|o| f64::from(o.median_budget_mb) / 1024.0)
+        .filter(|&gb| gb > 0.5)
+        .map_or(facts.vram_gb, |obs| facts.vram_gb.max(obs));
+    let current_values = if config.paths.data_dir.is_absolute() {
+        crate::settings::read_optional(&crate::settings::path(&config.paths.data_dir))
+            .map(|t| crate::settings::parse(&t))
+            .unwrap_or_default()
+    } else {
+        crate::settings::Values::new()
+    };
+    let vram_healthy = observed_vram.as_ref().is_none_or(|o| {
+        o.max_pressure_level == 0
+            && (o.median_budget_mb == 0
+                || (f64::from(o.peak_used_mb) / f64::from(o.median_budget_mb)) < 0.92)
+    });
+    let pinned_fav_label = vram_healthy
+        .then(|| crate::assistant::apply::load_favorite(base))
+        .flatten()
+        .filter(|fav| crate::assistant::apply::favorite_matches_current(fav, config, &current_values))
+        .map(|fav| fav.label);
+    checks.extend(check_preset_effective(
+        &facts,
+        effective_vram_gb,
+        console,
+        texture,
+        pinned_fav_label.as_deref(),
+    ));
     checks.push(check_pagefile());
     if let Ok(exe) = setup_runner(&config.paths.larp_exe) {
         if let Some(reason) = crate::cpu::incompatibility(exe) {

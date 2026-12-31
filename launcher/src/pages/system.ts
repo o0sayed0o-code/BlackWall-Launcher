@@ -325,9 +325,13 @@ async function openRuntimeFolder(pkgId: string): Promise<void> {
   await invoke<void>('open_runtime_folder', { larpExe: state.config.paths.larpExe, id: pkgId || null })
 }
 
-/** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by VRAM. */
+/** Mirrors `pcsetup::recommended_preset` (Rust): console and texture detail by effective VRAM. */
 function recommendedPreset(): { console: string; texture: string } | null {
-  const gb = (state.hardware?.vramBytes ?? 0) / 2 ** 30
+  const rawGb = (state.hardware?.vramBytes ?? 0) / 2 ** 30
+  const obsGb = state.vramObserved && state.vramObserved.gpu === state.hardware?.gpu
+    ? state.vramObserved.medianBudgetMb / 1024
+    : 0
+  const gb = Math.max(rawGb, obsGb)
   if (gb <= 0) return null
   if (gb < 7) return { console: 'series-s', texture: '2 levels down' }
   if (gb < 11) return { console: 'series-s', texture: 'default' }

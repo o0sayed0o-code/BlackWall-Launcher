@@ -574,8 +574,29 @@ pub(crate) struct Facts {
 }
 
 pub(crate) fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
-    let (want_console, want_texture) = recommended_preset(facts.vram_gb)?;
+    check_preset_effective(facts, facts.vram_gb, console, texture, None)
+}
+
+pub(crate) fn check_preset_effective(
+    facts: &Facts,
+    effective_vram_gb: f64,
+    console: &str,
+    texture: &str,
+    pinned_favorite_label: Option<&str>,
+) -> Option<Check> {
     let title = "Settings for your VRAM";
+    let vram_gb = effective_vram_gb.max(facts.vram_gb);
+    if let Some(fav_label) = pinned_favorite_label {
+        return Some(Check::new(
+            "preset",
+            title,
+            Status::Ok,
+            format!(
+                "Matches your pinned ★ Favorite ({fav_label}) — verified healthy within your GPU's {vram_gb:.0} GB VRAM budget."
+            ),
+        ));
+    }
+    let (want_console, want_texture) = recommended_preset(vram_gb)?;
     let ok = console == want_console && (want_texture == "default" || texture == want_texture);
     let wanted = if want_texture == "default" {
         "Series S".to_owned()
@@ -587,17 +608,14 @@ pub(crate) fn check_preset(facts: &Facts, console: &str, texture: &str) -> Optio
             "preset",
             title,
             Status::Ok,
-            format!(
-                "Matches the recommendation for {:.0} GB: {wanted}.",
-                facts.vram_gb
-            ),
+            format!("Matches the recommendation for {vram_gb:.0} GB: {wanted}."),
         )
     } else {
         Check::new(
             "preset",
             title,
             Status::Warn,
-            format!("Recommended for {:.0} GB: {wanted}.", facts.vram_gb),
+            format!("Recommended for {vram_gb:.0} GB: {wanted}."),
         )
         .fix("Apply recommended", false, false)
     })
@@ -1324,6 +1342,35 @@ mod shared_tests {
         assert_eq!(recommended_preset(10.0), Some(("series-s", "default")));
         assert_eq!(recommended_preset(12.0), None);
         assert_eq!(recommended_preset(0.0), None);
+    }
+
+    #[test]
+    fn effective_vram_and_pinned_favorite_prevent_false_6gb_warning_on_uma_devices() {
+        let mut uma_facts = Facts::default();
+        uma_facts.vram_gb = 5.91;
+
+        // 1) Discrete 6 GB card with no observed higher UMA budget & no Favorite still warns on default textures.
+        let warn = check_preset_effective(&uma_facts, 5.91, "series-s", "default", None).unwrap();
+        assert_eq!(warn.status, Status::Warn);
+        assert!(warn.fix.is_some());
+
+        // 2) Handheld UMA (Legion Go: 5.91 GB carve-out, 9.76 GB real DXGI budget) passes cleanly with Series S + default textures!
+        let ok_uma = check_preset_effective(&uma_facts, 9.76, "series-s", "default", None).unwrap();
+        assert_eq!(ok_uma.status, Status::Ok);
+        assert!(ok_uma.fix.is_none());
+
+        // 3) Pinned ★ Favorite matching active healthy settings reports Ok with zero conflicting Apply recommended button!
+        let ok_fav = check_preset_effective(
+            &uma_facts,
+            5.91,
+            "series-s",
+            "default",
+            Some("AI Tuned (07:44)"),
+        )
+        .unwrap();
+        assert_eq!(ok_fav.status, Status::Ok);
+        assert!(ok_fav.fix.is_none());
+        assert!(ok_fav.detail.contains("AI Tuned (07:44)"));
     }
 
     #[test]

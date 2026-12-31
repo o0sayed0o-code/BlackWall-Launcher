@@ -18,7 +18,16 @@ function dismissUpdate(): void {
   if (!version) return
   state.dismissedVersion = version
   try { localStorage.setItem(laterKey, version) } catch { /* session only */ }
-  drawUpdateUi()
+  const banner = el('update-banner')
+  if (banner && !banner.hidden && typeof window !== 'undefined' && typeof banner.classList?.add === 'function') {
+    banner.classList.add('is-fading')
+    window.setTimeout(() => {
+      banner.classList.remove('is-fading')
+      drawUpdateUi()
+    }, 180)
+  } else {
+    drawUpdateUi()
+  }
   el('rail-update-btn')?.focus({ preventScroll: true })
 }
 
@@ -111,6 +120,7 @@ function drawUpdateUi(): void {
         <div class="update-banner-actions">
           <button type="button" class="btn sm ghost" data-action="dismiss-update">${tx('Later')}</button>
           <button type="button" class="btn sm primary" data-action="review-update">${tx('Update')}</button>
+          <button type="button" class="btn sm ghost icon-only update-banner-close" data-action="dismiss-update" aria-label="${tx('Later')}">✕</button>
         </div>
       </div>`
   }

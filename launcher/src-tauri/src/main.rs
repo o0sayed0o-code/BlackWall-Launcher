@@ -799,7 +799,7 @@ async fn pc_checks(state: State<'_, Launcher>, config: Config, console: String, 
     async_runtime::spawn_blocking(move || {
         guarded_pc_checks(&state, || {
             let root = runtime_root(&state, &config);
-            pcsetup::run_checks(&config, &root, &console, &texture)
+            pcsetup::run_checks(&state.base, &config, &root, &console, &texture)
         })
     })
     .await

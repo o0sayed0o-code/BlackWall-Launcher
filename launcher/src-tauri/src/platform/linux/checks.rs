@@ -49,7 +49,8 @@ fn memory(cache: &Path) -> Check {
     )
 }
 
-pub(crate) fn run_checks(config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+pub(crate) fn run_checks(base: &Path, config: &Config, root: &Path, console: &str, texture: &str) -> Vec<Check> {
+    let _ = base;
     let (hw, inventory) = super::hardware::cached();
     let detail = format!(
         "{} adapter(s): {}. Guest selection unverified.",

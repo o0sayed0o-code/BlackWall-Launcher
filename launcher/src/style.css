@@ -2529,6 +2529,22 @@ html[dir="rtl"] .link-btn[data-jump-settings="graphics"] > svg {
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--border-strong));
   border-inline-start: 3px solid var(--accent);
   border-radius: var(--radius-sm);
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.update-banner.is-fading {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+
+.update-banner-close {
+  min-width: 28px;
+  padding-inline: 6px;
+  font-size: 13px;
+  line-height: 1;
 }
 
 .update-banner[hidden] {
