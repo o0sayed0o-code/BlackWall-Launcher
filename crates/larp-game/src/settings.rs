@@ -166,6 +166,8 @@ pub enum Stick {
 pub enum VisionOption {
     Enabled,
     Preset,
+    UltraEnabled,
+    UltraPreset,
     Split,
     SplitPos,
     Denoise,
@@ -252,6 +254,8 @@ impl Target {
             Target::ColorFilter => Some("0%"),
             Target::Vision(VisionOption::Enabled) => Some("off"),
             Target::Vision(VisionOption::Preset) => Some("vivid_clear"),
+            Target::Vision(VisionOption::UltraEnabled) => Some("off"),
+            Target::Vision(VisionOption::UltraPreset) => Some("paradise_crystal"),
             Target::Vision(VisionOption::Split) => Some("off"),
             Target::Vision(VisionOption::SplitPos) => Some("50%"),
             Target::Vision(VisionOption::Denoise) => Some("25%"),
@@ -925,6 +929,19 @@ const VISION_PRESETS: &[Choice] = &[
     c("custom", 5.0),
 ];
 
+const VISION_ULTRA_PRESETS: &[Choice] = &[
+    c("paradise_crystal", 0.0),
+    c("cinema_imax", 1.0),
+    c("hyper_photoreal", 2.0),
+    c("vice_nightlife", 3.0),
+];
+
+const VISION_SPLIT_MODES: &[Choice] = &[
+    c("off", 0.0),
+    c("on", 1.0),
+    c("vs_vision", 2.0),
+];
+
 const VISION_PERCENT: &[Choice] = &[
     c("0%", 0.0), c("5%", 5.0), c("10%", 10.0), c("15%", 15.0), c("20%", 20.0),
     c("25%", 25.0), c("30%", 30.0), c("35%", 35.0), c("40%", 40.0), c("45%", 45.0),
@@ -1464,12 +1481,32 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "vision_ultra_enabled",
+        page: Page::Picture,
+        label: "Black Wall Vision ULTRA",
+        about: "On/Off toggle for Black Wall's cinema-grade 3-scale D3D12 engine: tropical crystal water, atmospheric dehaze, optical bloom & skin lock (~0.7 ms, 0B shader diff).",
+        target: Target::Vision(VisionOption::UltraEnabled),
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "vision_ultra_preset",
+        page: Page::Picture,
+        label: "Vision ULTRA profile",
+        about: "Cinema ULTRA look: Paradise Crystal (tropical island water), Cinema IMAX, Hyper Photoreal, or Vice Nightlife.",
+        target: Target::Vision(VisionOption::UltraPreset),
+        choices: VISION_ULTRA_PRESETS,
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "vision_split",
         page: Page::Picture,
         label: "Split-Screen Before | After",
-        about: "Splits the screen live: unmodified Original on the left, Black Wall Vision on the right.",
+        about: "Splits the screen live: Off, Original | Active, or Vision | ULTRA side by side.",
         target: Target::Vision(VisionOption::Split),
-        choices: SWITCH,
+        choices: VISION_SPLIT_MODES,
         when: When::Now,
         env: None,
     },

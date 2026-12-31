@@ -60,7 +60,7 @@ impl Filter {
     ) -> Option<Arc<HostTexture>> {
         let percent = reduction_percent();
         let reduction = f32::from(percent) / 100.0;
-        let vision = crate::vision::active_params(reduction);
+        let vision = crate::vision::active(reduction);
         let active = vision.is_some() || percent != 0;
         if self.fence.is_none() {
             if !active {
@@ -122,7 +122,8 @@ impl Filter {
         };
         let (work, sent) = &mut self.lists[index];
         let layer = match vision {
-            Some(vp) => crate::planes::Layer::Vision(vp),
+            Some(crate::vision::ActiveVision::Standard(vp)) => crate::planes::Layer::Vision(vp),
+            Some(crate::vision::ActiveVision::Ultra(up)) => crate::planes::Layer::VisionUltra(up),
             None => crate::planes::Layer::Corrected(reduction),
         };
         let target = record(

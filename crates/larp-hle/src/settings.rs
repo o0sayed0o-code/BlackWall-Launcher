@@ -602,6 +602,8 @@ fn ours(def: &Setting, value: Option<f64>) {
             match opt {
                 V::Enabled => larp_gpu::vision::ask_enabled(value),
                 V::Preset => larp_gpu::vision::ask_preset(value),
+                V::UltraEnabled => larp_gpu::vision::ask_ultra_enabled(value),
+                V::UltraPreset => larp_gpu::vision::ask_ultra_preset(value),
                 V::Split => larp_gpu::vision::ask_split(value),
                 V::SplitPos => larp_gpu::vision::ask_split_pos(value),
                 V::Denoise => larp_gpu::vision::ask_denoise(value),

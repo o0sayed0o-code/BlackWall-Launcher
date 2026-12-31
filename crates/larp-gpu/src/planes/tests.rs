@@ -271,6 +271,79 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
                 "right side of split-screen must match enhanced vision: {right_px:?} vs {teal_out:?}"
             );
         }
+
+        // Black Wall Vision ULTRA live WARP GPU verification (Paradise Crystal + Skin Lock + HDR10 + Dual Split)
+        let paradise = crate::vision::UltraParams {
+            ultra: crate::vision::UltraPreset::ParadiseCrystal.strengths(),
+            tier1: crate::vision::Preset::VividClear.params(),
+            split_mode: crate::vision::SplitMode::Off,
+            split_pos: 0.5,
+            color_filter_reduction: 0.0,
+        };
+        let dull_ocean = [0.22_f32, 0.36_f32, 0.39_f32, 1.0_f32];
+        let ocean_ultra = pixel(dull_ocean, Layer::VisionUltra(paradise), false)?;
+        let skin_ultra = pixel(natural_skin, Layer::VisionUltra(paradise), false)?;
+        for px in [ocean_ultra, skin_ultra] {
+            assert!(px.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0));
+        }
+        let ocean_gain = sat(ocean_ultra) - sat(dull_ocean);
+        let skin_ultra_gain = sat(skin_ultra) - sat(natural_skin);
+        assert!(
+            ocean_gain > 0.08 && ocean_ultra[2] > dull_ocean[2] && ocean_ultra[1] > dull_ocean[1],
+            "Paradise Crystal must transform dull ocean into brighter crystal turquoise: {dull_ocean:?} -> {ocean_ultra:?} (gain={ocean_gain:.4})"
+        );
+        assert!(
+            skin_ultra_gain < ocean_gain,
+            "Cinema Skin Lock must keep skin saturation gain ({skin_ultra_gain:.4}) well below crystal water ({ocean_gain:.4})"
+        );
+
+        // Verify ALL 4 ULTRA presets in both SDR and HDR10 produce valid, finite pixels
+        for up in [
+            crate::vision::UltraPreset::ParadiseCrystal,
+            crate::vision::UltraPreset::CinemaImax,
+            crate::vision::UltraPreset::HyperPhotoreal,
+            crate::vision::UltraPreset::ViceNightlife,
+        ] {
+            let params = crate::vision::UltraParams {
+                ultra: up.strengths(),
+                tier1: crate::vision::Preset::VividClear.params(),
+                split_mode: crate::vision::SplitMode::Off,
+                split_pos: 0.5,
+                color_filter_reduction: 0.0,
+            };
+            for hdr_flag in [false, true] {
+                let out = pixel(hdr_sample, Layer::VisionUltra(params), hdr_flag)?;
+                assert!(out.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0), "{up:?} hdr={hdr_flag} -> {out:?}");
+            }
+        }
+
+        // Dual Split-Screen: Original | ULTRA and Vision | ULTRA
+        let mut orig_vs_ultra = paradise;
+        orig_vs_ultra.split_mode = crate::vision::SplitMode::OriginalVsActive;
+        orig_vs_ultra.split_pos = 0.80;
+        let left_orig = pixel(dull_ocean, Layer::VisionUltra(orig_vs_ultra), false)?;
+        for ch in 0..3 {
+            assert!((left_orig[ch] - dull_ocean[ch]).abs() < 0.001);
+        }
+
+        let mut vis_vs_ultra = paradise;
+        vis_vs_ultra.split_mode = crate::vision::SplitMode::VisionVsUltra;
+        vis_vs_ultra.split_pos = 0.80;
+        let left_vis = pixel(muted_teal, Layer::VisionUltra(vis_vs_ultra), false)?;
+        for ch in 0..3 {
+            assert!(
+                (left_vis[ch] - teal_out[ch]).abs() < 0.002,
+                "left side of Vision | ULTRA split must match Tier 1 Vision: {left_vis:?} vs {teal_out:?}"
+            );
+        }
+        vis_vs_ultra.split_pos = 0.20;
+        let right_ultra = pixel(dull_ocean, Layer::VisionUltra(vis_vs_ultra), false)?;
+        for ch in 0..3 {
+            assert!(
+                (right_ultra[ch] - ocean_ultra[ch]).abs() < 0.002,
+                "right side of Vision | ULTRA split must match ULTRA: {right_ultra:?} vs {ocean_ultra:?}"
+            );
+        }
     }
     Ok(())
 }

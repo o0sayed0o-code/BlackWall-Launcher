@@ -469,12 +469,17 @@ options! {
         "vision_preset" => row("Vision profile",
             "Vivid Clear, XeSS Crystal Detail, Photoreal Filmic, Vice Neon, AMD FSR Rescue, or Custom.")
             .when(|v| v("vision_enabled") > 0.0),
+        "vision_ultra_enabled" => row("Black Wall Vision ULTRA",
+            "On/Off switch for cinema-grade ULTRA: 3-scale crystal clarity, tropical aqua water, atmospheric dehaze & optical bloom (0B shader diff)."),
+        "vision_ultra_preset" => row("Vision ULTRA profile",
+            "Paradise Crystal (island water), Cinema IMAX, Hyper Photoreal, or Vice Nightlife.")
+            .when(|v| v("vision_ultra_enabled") > 0.0),
         "vision_split" => row("Split-Screen Before | After",
-            "Splits the screen live: Original on the left, Black Wall Vision on the right.")
-            .when(|v| v("vision_enabled") > 0.0),
+            "Splits the screen live: Off, Original | Active, or Vision | ULTRA side by side.")
+            .when(|v| v("vision_enabled") > 0.0 || v("vision_ultra_enabled") > 0.0),
         "vision_split_pos" => row("Split divider position",
             "Moves the live Before | After divider line across the screen.")
-            .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_split") > 0.0),
+            .slider().when(|v| (v("vision_enabled") > 0.0 || v("vision_ultra_enabled") > 0.0) && v("vision_split") > 0.0),
         "vision_denoise" => row("Anti-dither de-noise",
             "Smooths FSR/RT grain on hair, skin, and glass without blurring real edges (Custom profile).")
             .slider().when(|v| v("vision_enabled") > 0.0 && v("vision_preset") == 5.0),
@@ -800,6 +805,13 @@ pub(super) fn choice(key: &str, text: &'static str) -> Cow<'static, str> {
         ("vision_preset", "vice_neon") => "Vice Neon",
         ("vision_preset", "fsr_rescue") => "AMD FSR Rescue",
         ("vision_preset", "custom") => "Custom",
+        ("vision_ultra_preset", "paradise_crystal") => "Paradise Crystal",
+        ("vision_ultra_preset", "cinema_imax") => "Cinema IMAX",
+        ("vision_ultra_preset", "hyper_photoreal") => "Hyper Photoreal",
+        ("vision_ultra_preset", "vice_nightlife") => "Vice Nightlife",
+        ("vision_split", "off") => "Off",
+        ("vision_split", "on") => "Original | Active",
+        ("vision_split", "vs_vision") => "Vision | ULTRA",
         (_, "linear") => "Linear",
         (_, "quadratic") => "Quadratic",
         (_, "auto") => "Auto",
@@ -836,7 +848,10 @@ pub(super) fn kind(def: &Setting) -> Kind {
 pub(super) fn order(def: &Setting) -> Vec<usize> {
     let mut indices: Vec<_> = (0..def.choices.len()).collect();
     // Identifiers follow launcher order, not numeric magnitude.
-    if matches!(def.key, "neural_rendering_style" | "vision_preset" | "panel_key" | "menu_key" | "first_person_key") {
+    if matches!(
+        def.key,
+        "neural_rendering_style" | "vision_preset" | "vision_ultra_preset" | "vision_split" | "panel_key" | "menu_key" | "first_person_key"
+    ) {
         return indices;
     }
     indices.sort_unstable_by(|&a, &b| def.choices[a].value.total_cmp(&def.choices[b].value));

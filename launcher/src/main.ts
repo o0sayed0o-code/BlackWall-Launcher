@@ -124,9 +124,11 @@ import {
 import {
   type VisionSettingKey,
   selectVisionPreset,
+  selectVisionUltraPreset,
   setVisionEnabled,
   setVisionSlider,
-  setVisionSplit,
+  setVisionSplitMode,
+  setVisionUltraEnabled,
 } from './v16-vision'
 import { maybeShowWhatsNew } from './whats-new'
 import { showRow, stepRow } from './pages/settings/selector'
@@ -163,6 +165,18 @@ function wireEvents(): void {
       }
       if (button.dataset.v16VisionPreset) {
         selectVisionPreset(button.dataset.v16VisionPreset, () => {
+          if (state.tab === 'Settings') drawSettingsTabContent()
+        })
+        return
+      }
+      if (button.dataset.v16UltraPreset) {
+        selectVisionUltraPreset(button.dataset.v16UltraPreset, () => {
+          if (state.tab === 'Settings') drawSettingsTabContent()
+        })
+        return
+      }
+      if (button.dataset.v16SplitMode) {
+        setVisionSplitMode(button.dataset.v16SplitMode as 'off' | 'on' | 'vs_vision', () => {
           if (state.tab === 'Settings') drawSettingsTabContent()
         })
         return
@@ -353,8 +367,8 @@ function wireEvents(): void {
       setVisionEnabled(target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
       })
-    } else if (target.dataset.v16VisionSplit && target instanceof HTMLInputElement) {
-      setVisionSplit(target.checked, () => {
+    } else if (target.dataset.v16UltraEnabled && target instanceof HTMLInputElement) {
+      setVisionUltraEnabled(target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
       })
     } else if (target.dataset.v16VisionSlider && target instanceof HTMLInputElement) {

@@ -6,6 +6,8 @@ import { isArabicUi, renderNewBadge } from './v14-stability-rows'
 export const VISION_SETTING_KEYS = [
   'vision_enabled',
   'vision_preset',
+  'vision_ultra_enabled',
+  'vision_ultra_preset',
   'vision_split',
   'vision_split_pos',
   'vision_denoise',
@@ -30,6 +32,17 @@ export interface VisionPresetMeta {
   contrast: number
   vibrance: number
   warmth: number
+}
+
+export interface VisionUltraPresetMeta {
+  id: 'paradise_crystal' | 'cinema_imax' | 'hyper_photoreal' | 'vice_nightlife'
+  icon: string
+  nameEn: string
+  nameAr: string
+  badgeEn?: string
+  badgeAr?: string
+  descEn: string
+  descAr: string
 }
 
 export const VISION_PRESETS: readonly VisionPresetMeta[] = [
@@ -89,6 +102,47 @@ export const VISION_PRESETS: readonly VisionPresetMeta[] = [
   },
 ]
 
+export const VISION_ULTRA_PRESETS: readonly VisionUltraPresetMeta[] = [
+  {
+    id: 'paradise_crystal',
+    icon: '🏝️',
+    nameEn: 'Paradise Crystal',
+    nameAr: 'جزر تايلاند الكريستالية',
+    badgeEn: 'Signature ULTRA',
+    badgeAr: 'الأيقوني ULTRA',
+    descEn: 'Luminous crystal turquoise ocean water, zero atmospheric haze, sunlit tropical palms, soft golden rim & cinema skin lock.',
+    descAr: 'مياه فيروزية فاتحة صافية كجزر تايلاند، هواء نقي بلا ذرة ضباب، نخيل استوائي مشرق، شمس ذهبية وحماية صارمة للبشرة.',
+  },
+  {
+    id: 'cinema_imax',
+    icon: '🎬',
+    nameEn: 'Cinema IMAX',
+    nameAr: 'فيلم سينمائي IMAX',
+    badgeEn: '70mm Master',
+    badgeAr: 'طابع هوليوود',
+    descEn: 'Deep ACES theatrical blacks, 3-scale sculptural depth, soft optical sun/chrome halation & silky highlight shoulder.',
+    descAr: 'عمق سينمائي بمستوى أفلام IMAX: سواد مخملي، هرم تفاصيل ثلاثي، وتوهّج إضاءة بصري فائق النعومة.',
+  },
+  {
+    id: 'hyper_photoreal',
+    icon: '💎',
+    nameEn: 'Hyper Photoreal',
+    nameAr: 'واقعية قصوى فائقة النقاء',
+    badgeEn: 'Max Detail',
+    badgeAr: 'أقصى نقاء',
+    descEn: 'Maximum 3-scale micro-texture clarity & true-to-life color accuracy across skin, fabric, buildings & reflections.',
+    descAr: 'أقصى وضوح وتجسيم حقيقي لكل الخامات والملامح والمباني والسيارات بألوان طبيعية صافية 100%.',
+  },
+  {
+    id: 'vice_nightlife',
+    icon: '🌆',
+    nameEn: 'Vice Nightlife',
+    nameAr: 'ليونيدا الليلية والنيون',
+    descEn: 'Electric cyan/magenta neon glow, optical headlight halation on wet asphalt & rich luxury night blacks.',
+    descAr: 'توهّج نيون ليلي سينمائي، انعكاسات حادة على الأسفلت المبلل، وسواد ليلي عميق وفخم.',
+  },
+]
+
 interface VisionSliderMeta {
   key: 'vision_denoise' | 'vision_clarity' | 'vision_contrast' | 'vision_vibrance' | 'vision_warmth'
   labelEn: string
@@ -111,14 +165,27 @@ function currentVisionEnabled(): boolean {
   return settingValue('vision_enabled') === 'on'
 }
 
+function currentUltraEnabled(): boolean {
+  return settingValue('vision_ultra_enabled') === 'on'
+}
+
 function currentVisionPreset(): VisionPresetMeta['id'] {
   const raw = settingValue('vision_preset')
   const found = VISION_PRESETS.find(p => p.id === raw)
   return found ? found.id : 'vivid_clear'
 }
 
-function currentVisionSplit(): boolean {
-  return settingValue('vision_split') === 'on'
+function currentUltraPreset(): VisionUltraPresetMeta['id'] {
+  const raw = settingValue('vision_ultra_preset')
+  const found = VISION_ULTRA_PRESETS.find(p => p.id === raw)
+  return found ? found.id : 'paradise_crystal'
+}
+
+function currentSplitMode(): 'off' | 'on' | 'vs_vision' {
+  const raw = settingValue('vision_split')
+  if (raw === 'vs_vision') return 'vs_vision'
+  if (raw === 'on') return 'on'
+  return 'off'
 }
 
 function parsePct(key: string, fallback: number): number {
@@ -136,18 +203,28 @@ function snapStep(val: number, min: number, max: number, step: number): number {
 export function renderV16VisionSection(): string {
   const ar = isArabicUi()
   const enabled = currentVisionEnabled()
+  const ultraEnabled = currentUltraEnabled()
+  const anyActive = enabled || ultraEnabled
   const presetId = currentVisionPreset()
+  const ultraPresetId = currentUltraPreset()
   const preset = VISION_PRESETS.find(p => p.id === presetId) ?? VISION_PRESETS[0]
-  const splitOn = currentVisionSplit()
+  const ultraPreset = VISION_ULTRA_PRESETS.find(p => p.id === ultraPresetId) ?? VISION_ULTRA_PRESETS[0]
+  const splitMode = currentSplitMode()
   const splitPos = snapStep(parsePct('vision_split_pos', 50), 10, 90, 5)
   const upscaler = settingValue('upscaler')
 
-  const statusText = enabled
-    ? (ar ? `مفعّل · ${preset.nameAr}` : `ON · ${preset.nameEn}`)
-    : (ar ? 'متوقف · الصورة الأصلية (0 ms)' : 'OFF · Original Picture (0 ms)')
+  const t1Status = ultraEnabled
+    ? (ar ? 'متوقف لصالح ULTRA (أو قارنه بـ Vision | ULTRA)' : 'Superseded by ULTRA (or compare via Vision | ULTRA)')
+    : enabled
+      ? (ar ? `مفعّل · ${preset.nameAr}` : `ON · ${preset.nameEn}`)
+      : (ar ? 'متوقف · الصورة الأصلية (0 ms)' : 'OFF · Original Picture (0 ms)')
+
+  const ultraStatus = ultraEnabled
+    ? (ar ? `ULTRA مفعّل · ${ultraPreset.nameAr} (~0.7 ms)` : `ULTRA ON · ${ultraPreset.nameEn} (~0.7 ms)`)
+    : (ar ? 'متوقف (خيار سينمائي فائق مستقل)' : 'OFF (Independent Cinema Tier)')
 
   const presetCards = VISION_PRESETS.map(p => {
-    const active = enabled && p.id === presetId
+    const active = enabled && !ultraEnabled && p.id === presetId
     const recommendedHint = (upscaler === 'xess' && p.id === 'xess_crystal')
       || (upscaler === 'fsr' && p.id === 'fsr_rescue')
     const badge = ar ? (p.badgeAr ?? '') : (p.badgeEn ?? '')
@@ -162,7 +239,21 @@ export function renderV16VisionSection(): string {
       </button>`
   }).join('')
 
-  const customBlock = enabled && presetId === 'custom'
+  const ultraCards = VISION_ULTRA_PRESETS.map(p => {
+    const active = ultraEnabled && p.id === ultraPresetId
+    const badge = ar ? (p.badgeAr ?? '') : (p.badgeEn ?? '')
+    return `
+      <button type="button" class="bw-vision-preset bw-vision-ultra-tile${active ? ' is-active' : ''}"
+        data-v16-ultra-preset="${esc(p.id)}" aria-pressed="${active}">
+        <div class="bw-vision-preset-top">
+          <strong>${p.icon} ${esc(ar ? p.nameAr : p.nameEn)}</strong>
+          ${badge ? `<span class="bw-vision-tag bw-vision-ultra-tag">${esc(badge)}</span>` : ''}
+        </div>
+        <p>${esc(ar ? p.descAr : p.descEn)}</p>
+      </button>`
+  }).join('')
+
+  const customBlock = enabled && !ultraEnabled && presetId === 'custom'
     ? `<div class="bw-vision-sliders">
         ${CUSTOM_SLIDERS.map(sl => {
           const val = snapStep(parsePct(sl.key, sl.fallback), sl.min, sl.max, sl.step)
@@ -183,27 +274,33 @@ export function renderV16VisionSection(): string {
       </div>`
     : ''
 
-  const splitBlock = enabled
+  const splitBlock = anyActive
     ? `<div class="bw-vision-split-box">
-        <div class="setting-row bw-vision-inline-row" data-row-key="vision_split">
-          <div class="setting-info">
-            <div class="setting-label-row">
-              <label class="setting-label" for="v16-vision-split">${esc(ar ? 'مقارنة الشاشة المنقسمة الحيّة (قبل | بعد)' : 'Live Split-Screen Comparison (Before | After)')}</label>
-            </div>
-            <p class="setting-desc">${esc(ar ? 'تقسم الشاشة مباشرة أثناء اللعب: الصورة الأصلية يساراً وBlack Wall Vision يميناً — وقابلة للتبديل والتحريك حياً من قائمة F10.' : 'Splits the screen live during gameplay: Original on the left, Black Wall Vision on the right — also controllable live in F10.')}</p>
+        <div class="bw-vision-split-head">
+          <div>
+            <strong>${esc(ar ? 'مقارنة الشاشة المنقسمة الحيّة (قبل | بعد)' : 'Live Split-Screen Comparison (Before | After)')}</strong>
+            <p class="setting-desc">${esc(ar
+              ? 'قارن مباشرة أثناء اللعب داخل F10 بين الصورة الأصلية والطور النشط — أو قارن Vision العادي يساراً مع ULTRA يميناً!'
+              : 'Compare live during gameplay in F10: Original vs Active — or Standard Vision on the left vs ULTRA on the right!')}</p>
           </div>
-          <div class="setting-control-cell">
-            <span class="switch">
-              <input type="checkbox" role="switch" id="v16-vision-split" data-v16-vision-split="1"
-                aria-label="${esc(ar ? 'مقارنة الشاشة المنقسمة' : 'Split-Screen Before After')}"${splitOn ? ' checked' : ''}>
-              <span class="switch-track" aria-hidden="true"></span>
-            </span>
+          <div class="bw-vision-split-pills" role="group" aria-label="${esc(ar ? 'وضع الشاشة المنقسمة' : 'Split-Screen mode')}">
+            <button type="button" class="bw-vision-split-btn${splitMode === 'off' ? ' is-active' : ''}"
+              data-v16-split-mode="off" aria-pressed="${splitMode === 'off'}">${esc(ar ? 'إيقاف' : 'Off')}</button>
+            <button type="button" class="bw-vision-split-btn${splitMode === 'on' ? ' is-active' : ''}"
+              data-v16-split-mode="on" aria-pressed="${splitMode === 'on'}">${esc(ar ? 'الأصل | النشط' : 'Original | Active')}</button>
+            ${ultraEnabled ? `
+              <button type="button" class="bw-vision-split-btn${splitMode === 'vs_vision' ? ' is-active' : ''}"
+                data-v16-split-mode="vs_vision" aria-pressed="${splitMode === 'vs_vision'}">Vision | ULTRA</button>` : ''}
           </div>
         </div>
-        ${splitOn ? `
+        ${splitMode !== 'off' ? `
           <div class="bw-vision-slider-row bw-vision-split-slider">
             <div class="bw-vision-slider-head">
-              <label for="v16-vision-split-pos">${esc(ar ? 'موضع الخط الفاصل (يسار: أصلي | يمين: Vision)' : 'Divider Position (Left: Original | Right: Vision)')}</label>
+              <label for="v16-vision-split-pos">${esc(
+                splitMode === 'vs_vision'
+                  ? (ar ? 'موضع الفاصل (يسار: Vision العادي | يمين: ULTRA)' : 'Divider Position (Left: Vision | Right: ULTRA)')
+                  : (ar ? 'موضع الفاصل (يسار: أصلي | يمين: نشط)' : 'Divider Position (Left: Original | Right: Active)')
+              )}</label>
               <span class="bw-vision-readout">${splitPos}%</span>
             </div>
             <input id="v16-vision-split-pos" type="range" class="bw-vision-range"
@@ -215,14 +312,14 @@ export function renderV16VisionSection(): string {
     : ''
 
   return `
-    <div class="adv-section bw-vision-section${enabled ? ' is-enabled' : ''}" data-vision-card="1">
+    <div class="adv-section bw-vision-section${anyActive ? ' is-enabled' : ''}${ultraEnabled ? ' is-ultra' : ''}" data-vision-card="1">
       <div class="bw-vision-header">
         <div class="bw-vision-title-group">
           <h3 class="adv-section-title">
             <span>✦ Black Wall Vision</span>
             ${renderNewBadge()}
           </h3>
-          <span class="bw-vision-pill${enabled ? ' is-on' : ''}">${esc(statusText)}</span>
+          <span class="bw-vision-pill${enabled && !ultraEnabled ? ' is-on' : ''}">${esc(t1Status)}</span>
         </div>
         <div class="bw-vision-master-toggle">
           <span class="bw-vision-toggle-label">${esc(enabled ? (ar ? 'مفعّل' : 'ON') : (ar ? 'متوقف' : 'OFF'))}</span>
@@ -236,15 +333,46 @@ export function renderV16VisionSection(): string {
 
       <p class="bw-vision-subtitle">
         ${esc(ar
-          ? 'محرك الوضوح والواقعية المدمج في Direct3D 12 (تمريرة واحدة < 0.35 ms · 0 بايت فرق في الشيدرز والكاش · القوائم والـ HUD محمية 100% · تبديل حي من F10). مصمم خصيصاً لرفع نقاوة وحيوية الصورة على كروت AMD (XeSS / FSR) وNVIDIA.'
-          : 'Native single-pass Direct3D 12 clarity, filmic dehaze, and skin-safe color engine (< 0.35 ms · 0B shader/cache diff · HUD 100% untouched · live F10 tuning). Built to elevate AMD (XeSS / FSR) and NVIDIA clarity without hurting FPS.')}
+          ? 'المستوى الأول الآمن يومياً (< 0.35 ms · 0.0 FPS فرق · 0 بايت فرق في الشيدرز · القوائم والـ HUD محمية 100% · تبديل حي من F10).'
+          : 'Tier 1 everyday safe clarity engine (< 0.35 ms · ~0 FPS impact · 0B shader diff · HUD 100% untouched · live F10 tuning).')}
       </p>
 
-      <div class="bw-vision-presets${enabled ? '' : ' is-muted'}" role="group" aria-label="${esc(ar ? 'بروفايلات Black Wall Vision' : 'Black Wall Vision presets')}">
+      <div class="bw-vision-presets${enabled && !ultraEnabled ? '' : ' is-muted'}" role="group" aria-label="${esc(ar ? 'بروفايلات Black Wall Vision' : 'Black Wall Vision presets')}">
         ${presetCards}
       </div>
 
       ${customBlock}
+
+      <!-- TIER 2: BLACK WALL VISION ULTRA -->
+      <div class="bw-vision-ultra-panel${ultraEnabled ? ' is-on' : ''}" data-vision-ultra-card="1">
+        <div class="bw-vision-header">
+          <div class="bw-vision-title-group">
+            <h4 class="bw-vision-ultra-title">
+              <span>✦✦ Black Wall Vision ULTRA</span>
+              <span class="bw-vision-ultra-badge">ULTRA</span>
+              ${renderNewBadge()}
+            </h4>
+            <span class="bw-vision-pill${ultraEnabled ? ' is-ultra-on' : ''}">${esc(ultraStatus)}</span>
+          </div>
+          <div class="bw-vision-master-toggle">
+            <span class="bw-vision-toggle-label">${esc(ultraEnabled ? (ar ? 'ULTRA مفعّل' : 'ULTRA ON') : (ar ? 'متوقف' : 'OFF'))}</span>
+            <span class="switch">
+              <input type="checkbox" role="switch" id="v16-ultra-enabled" data-v16-ultra-enabled="1"
+                aria-label="${esc(ar ? 'تشغيل أو إطفاء Black Wall Vision ULTRA' : 'Enable or disable Black Wall Vision ULTRA')}"${ultraEnabled ? ' checked' : ''}>
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </div>
+        </div>
+        <p class="bw-vision-subtitle">
+          ${esc(ar
+            ? 'المستوى السينمائي الفائق: هرم نقاء ثلاثي المستويات + إزالة ضباب الغلاف الجوي + محرك ألوان طيفي لـ 6 نطاقات (مياه فيروزية كريستالية كجزر تايلاند + قفل حماية البشرة) + توهّج شمس بصري ناعم (0 بايت فرق شيدرز · HUD محمي 100%).'
+            : 'Tier 2 cinema flagship: 3-scale crystal detail pyramid + atmospheric dehaze + 6-band spectral color engine (tropical crystal turquoise water + strict skin lock) + optical sun bloom (0B shader diff · HUD untouched).')}
+        </p>
+        <div class="bw-vision-presets bw-vision-ultra-grid${ultraEnabled ? '' : ' is-muted'}" role="group" aria-label="${esc(ar ? 'بروفايلات Black Wall Vision ULTRA' : 'Black Wall Vision ULTRA presets')}">
+          ${ultraCards}
+        </div>
+      </div>
+
       ${splitBlock}
     </div>`
 }
@@ -256,6 +384,9 @@ export function setVisionEnabled(checked: boolean, onSynced?: () => void): void 
 
 export function selectVisionPreset(presetId: string, onSynced?: () => void): void {
   if (!VISION_PRESETS.some(p => p.id === presetId)) return
+  if (currentUltraEnabled()) {
+    saveTitleSetting('vision_ultra_enabled', 'off')
+  }
   if (!currentVisionEnabled()) {
     saveTitleSetting('vision_enabled', 'on')
   }
@@ -263,8 +394,26 @@ export function selectVisionPreset(presetId: string, onSynced?: () => void): voi
   onSynced?.()
 }
 
-export function setVisionSplit(checked: boolean, onSynced?: () => void): void {
-  saveTitleSetting('vision_split', checked ? 'on' : 'off')
+export function setVisionUltraEnabled(checked: boolean, onSynced?: () => void): void {
+  saveTitleSetting('vision_ultra_enabled', checked ? 'on' : 'off')
+  if (!checked && currentSplitMode() === 'vs_vision') {
+    saveTitleSetting('vision_split', 'off')
+  }
+  onSynced?.()
+}
+
+export function selectVisionUltraPreset(presetId: string, onSynced?: () => void): void {
+  if (!VISION_ULTRA_PRESETS.some(p => p.id === presetId)) return
+  if (!currentUltraEnabled()) {
+    saveTitleSetting('vision_ultra_enabled', 'on')
+  }
+  saveTitleSetting('vision_ultra_preset', presetId)
+  onSynced?.()
+}
+
+export function setVisionSplitMode(mode: 'off' | 'on' | 'vs_vision', onSynced?: () => void): void {
+  if (!['off', 'on', 'vs_vision'].includes(mode)) return
+  saveTitleSetting('vision_split', mode)
   onSynced?.()
 }
 

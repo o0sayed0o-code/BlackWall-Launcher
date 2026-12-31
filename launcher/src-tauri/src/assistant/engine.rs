@@ -52,6 +52,8 @@ const ZERO_FPS_COST_KEYS: &[&str] = &[
     "frame_pacing",
     "vision_enabled",
     "vision_preset",
+    "vision_ultra_enabled",
+    "vision_ultra_preset",
     "vision_split",
     "vision_split_pos",
     "vision_denoise",

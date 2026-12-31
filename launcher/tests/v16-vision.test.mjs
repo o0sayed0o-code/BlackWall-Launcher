@@ -15,50 +15,52 @@ const { state } = await import('../src/state.ts')
 const { setLanguage } = await import('../src/i18n.ts')
 const {
   VISION_PRESETS,
+  VISION_ULTRA_PRESETS,
   VISION_SETTING_KEYS,
   renderV16VisionSection,
 } = await import('../src/v16-vision.ts')
 
-test('Black Wall Vision UI renders prominent ON/OFF toggle, 6 presets, and Split-Screen controls in EN & AR', async () => {
+test('Black Wall Vision & Vision ULTRA UI renders two independent ON/OFF switches, 4 ULTRA presets, and dual Split-Screen in EN & AR', async () => {
   globalThis.document = { documentElement: { dir: 'ltr', lang: 'en' } }
   const prevValues = state.values
   try {
     await setLanguage('en', null)
-    state.values = { upscaler: 'xess', vision_enabled: 'off', vision_preset: 'xess_crystal' }
+    state.values = { upscaler: 'xess', vision_enabled: 'off', vision_ultra_enabled: 'off' }
     const offHtml = renderV16VisionSection()
     assert.match(offHtml, /data-v16-vision-enabled="1"/)
-    assert.match(offHtml, /OFF · Original Picture \(0 ms\)/)
-    assert.match(offHtml, /XeSS Crystal Detail/)
-    assert.match(offHtml, /AMD FSR Rescue/)
-    assert.doesNotMatch(offHtml, /data-v16-vision-split="1"/)
+    assert.match(offHtml, /data-v16-ultra-enabled="1"/)
+    assert.match(offHtml, /Paradise Crystal/)
+    assert.match(offHtml, /Cinema IMAX/)
+    assert.match(offHtml, /Hyper Photoreal/)
+    assert.match(offHtml, /Vice Nightlife/)
+    assert.doesNotMatch(offHtml, /data-v16-split-mode="vs_vision"/)
 
     state.values = {
       upscaler: 'xess',
       vision_enabled: 'on',
-      vision_preset: 'custom',
-      vision_split: 'on',
-      vision_split_pos: '60%',
-      vision_clarity: '50%',
-      vision_warmth: '10%',
+      vision_preset: 'xess_crystal',
+      vision_ultra_enabled: 'on',
+      vision_ultra_preset: 'paradise_crystal',
+      vision_split: 'vs_vision',
+      vision_split_pos: '55%',
     }
-    const onHtml = renderV16VisionSection()
-    assert.match(onHtml, /data-v16-vision-enabled="1"[^>]*checked/)
-    assert.match(onHtml, /ON · Custom/)
-    assert.match(onHtml, /data-v16-vision-split="1"[^>]*checked/)
-    assert.match(onHtml, /data-v16-vision-slider="vision_split_pos"[^>]*value="60"/)
-    assert.match(onHtml, /data-v16-vision-slider="vision_clarity"[^>]*value="50"/)
-    assert.match(onHtml, /\+10%/)
+    const ultraHtml = renderV16VisionSection()
+    assert.match(ultraHtml, /data-v16-ultra-enabled="1"[^>]*checked/)
+    assert.match(ultraHtml, /ULTRA ON · Paradise Crystal/)
+    assert.match(ultraHtml, /data-v16-split-mode="vs_vision"[^>]*aria-pressed="true"/)
+    assert.match(ultraHtml, /data-v16-vision-slider="vision_split_pos"[^>]*value="55"/)
 
     globalThis.document.documentElement = { dir: 'rtl', lang: 'ar' }
     await setLanguage('ar', null)
     const arHtml = renderV16VisionSection()
     assert.match(arHtml, /جديد/)
-    assert.match(arHtml, /مفعّل/)
-    assert.match(arHtml, /نقاوة XeSS الكريستالية/)
-    assert.match(arHtml, /مقارنة الشاشة المنقسمة/)
+    assert.match(arHtml, /جزر تايلاند الكريستالية/)
+    assert.match(arHtml, /فيلم سينمائي IMAX/)
+    assert.match(arHtml, /Vision \| ULTRA/)
 
     assert.equal(VISION_PRESETS.length, 6)
-    assert.equal(VISION_SETTING_KEYS.length, 9)
+    assert.equal(VISION_ULTRA_PRESETS.length, 4)
+    assert.equal(VISION_SETTING_KEYS.length, 11)
   } finally {
     state.values = prevValues
     globalThis.document.documentElement = { dir: 'ltr', lang: 'en' }
