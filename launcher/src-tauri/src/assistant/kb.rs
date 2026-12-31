@@ -212,6 +212,17 @@ pub const ISSUE_CATALOG: &[IssueCatalogEntry] = &[
         related_settings: &["lazyPipelines"],
     },
     IssueCatalogEntry {
+        id: "fg_low_base_fps",
+        severity: Severity::Warn,
+        title_en: "Frame Generation Active Below 20 Real FPS",
+        title_ar: "توليد الإطارات مفعّل تحت 20 إطاراً حقيقياً",
+        cause_en: "Generating frames when the real underlying frame rate is below 20 FPS introduces noticeable motion artifacts, ghosting, and extra input lag.",
+        cause_ar: "توليد إطارات إضافية عندما يكون الأداء الحقيقي أقل من 20 FPS يسبّب تشوهاً بصرياً وزيادة ملحوظة في التأخير.",
+        guidance_en: "Turn Frame Generation off until real base FPS is above 25+, or lighten upscaler/draw settings first.",
+        guidance_ar: "أوقف Frame Generation حتى تتجاوز الإطارات الحقيقية 25+ أو خفّف إعدادات الترقية ومسافة الرسم أولاً.",
+        related_settings: &["frame_generation", "upscaler_mode", "draw_scale"],
+    },
+    IssueCatalogEntry {
         id: "dlss_heavy_preset",
         severity: Severity::Warn,
         title_en: "Demanding DLSS Preset on Older RTX Architecture",

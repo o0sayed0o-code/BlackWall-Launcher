@@ -50,32 +50,52 @@ struct PreWarmInner {
     status: PreWarmStatus,
 }
 
-/// Fast O(1) check of whether the shader cache already has warmed pipeline
-/// fingerprints or a substantial translated shader cache.
+/// Fast O(1) check of whether the shader/pipeline cache already has warmed
+/// pipeline fingerprints or compiled pipeline blobs.
+///
+/// The engine writes pipeline blobs into `<cache_dir>/pipelines/blobs/` (and
+/// `blobs-<host>/` under vkd3d) alongside `created-*.bin` / `warmed-pipelines-v1-*.bin`,
+/// so we inspect both `<cache_dir>/pipelines/` and `<cache_dir>/` itself.
 pub fn cache_looks_warm(cache_dir: &Path) -> bool {
     if cache_dir.as_os_str().is_empty() || !cache_dir.is_dir() {
         return false;
     }
-    if let Ok(entries) = std::fs::read_dir(cache_dir) {
-        for entry in entries.flatten() {
-            if let Some(name) = entry.file_name().to_str()
-                && name.starts_with("warmed-pipelines-v1-")
-                && name.ends_with(".bin")
-            {
-                return true;
+    let candidates = [cache_dir.join("pipelines"), cache_dir.to_path_buf()];
+    for root in &candidates {
+        if !root.is_dir() {
+            continue;
+        }
+        if let Ok(entries) = std::fs::read_dir(root) {
+            for entry in entries.flatten() {
+                if let Some(name) = entry.file_name().to_str() {
+                    if (name.starts_with("warmed-pipelines-v1-") || name.starts_with("created-"))
+                        && name.ends_with(".bin")
+                    {
+                        return true;
+                    }
+                    if (name == "blobs" || name.starts_with("blobs-"))
+                        && entry.file_type().is_ok_and(|t| t.is_dir())
+                        && dir_has_at_least_subdirs(&entry.path(), 16)
+                    {
+                        return true;
+                    }
+                }
             }
         }
     }
-    // Also check if `blobs/` already holds compiled pipeline blobs from real play.
-    let blobs = cache_dir.join("blobs");
-    if let Ok(entries) = std::fs::read_dir(&blobs) {
-        let mut subdirs = 0usize;
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                subdirs += 1;
-                if subdirs >= 32 {
-                    return true;
-                }
+    false
+}
+
+fn dir_has_at_least_subdirs(dir: &Path, min_subdirs: usize) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut subdirs = 0usize;
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            subdirs += 1;
+            if subdirs >= min_subdirs {
+                return true;
             }
         }
     }
@@ -255,5 +275,23 @@ mod tests {
         assert!(!cache_looks_warm(dir.path()));
         std::fs::write(dir.path().join("warmed-pipelines-v1-abcd.bin"), b"ok").unwrap();
         assert!(cache_looks_warm(dir.path()));
+    }
+
+    #[test]
+    fn cache_looks_warm_detects_pipelines_subdir_blobs_and_manifests() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = dir.path().join("pipelines").join("blobs");
+        std::fs::create_dir_all(&blobs).unwrap();
+        assert!(!cache_looks_warm(dir.path()));
+        for i in 0..16 {
+            std::fs::create_dir_all(blobs.join(format!("{i:02x}"))).unwrap();
+        }
+        assert!(cache_looks_warm(dir.path()));
+
+        let dir2 = tempfile::tempdir().unwrap();
+        let pipes = dir2.path().join("pipelines");
+        std::fs::create_dir_all(&pipes).unwrap();
+        std::fs::write(pipes.join("warmed-pipelines-v1-9999.bin"), b"ok").unwrap();
+        assert!(cache_looks_warm(dir2.path()));
     }
 }

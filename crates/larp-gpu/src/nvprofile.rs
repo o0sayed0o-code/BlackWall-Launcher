@@ -36,6 +36,8 @@
 //! whose driver has no such database, nor where the driver is not NVIDIA's.
 
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// NVAPI's driver settings functions, by their numbers for
 /// `nvapi_QueryInterface` (`nvapi_interface.h`).
@@ -53,6 +55,40 @@ const GET_SETTING: u32 = 0x73BF_8338;
 /// The setting and the bit of its value that is set.
 const SETTING: u32 = 0x001A_BC0F;
 const BIT: u32 = 0x4000_0000;
+/// `NVDRS_SETTING_ID` for the per-profile shader disk cache directory (`WSTRING`, type 3).
+const SHADER_DISK_CACHE_PATH_SETTING: u32 = 0x198F_FFCA;
+const SETTING_TYPE_WSTRING: u32 = 3;
+
+/// Per-profile NVIDIA DXCache directory read from this program's NVAPI DRS profile (if configured),
+/// so `crate::drivercache` probes and trims the real cache folder instead of only global DXCache.
+/// Ported from recompdev/tequila v1.0.0 (GPL-3.0-or-later).
+static PROFILE_DXCACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+pub(crate) fn profile_dxcache() -> Option<&'static Path> {
+    PROFILE_DXCACHE.get()?.as_deref()
+}
+
+fn named_folder(path: Option<String>) -> Option<PathBuf> {
+    path.map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+fn read_wstring_setting(api: &Api, session: Handle, profile: Handle, id: u32) -> Option<String> {
+    let mut setting = zeroed::<Setting>();
+    setting.version = crate::reflex::version::<Setting>();
+    // SAFETY: valid NVAPI DRS session, profile, and zeroed NVDRS_SETTING_V1 buffer.
+    let status = unsafe { (api.get_setting)(session, profile, id, &mut *setting) };
+    if status != 0 || setting.kind != SETTING_TYPE_WSTRING {
+        return None;
+    }
+    // `NVDRS_SETTING_V1::u32CurrentValue` union overlaps `wszCurrentValue: [u16; 2048]` (4096 bytes)
+    // starting at `&setting.current`.
+    // SAFETY: `Value` is 4 + 4096 bytes, safely covering 2048 UTF-16 code units.
+    let ptr = (&setting.current as *const Value).cast::<u16>();
+    let units = unsafe { std::slice::from_raw_parts(ptr, 2048) };
+    let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+    let s = String::from_utf16_lossy(&units[..end]).trim().to_owned();
+    (!s.is_empty()).then_some(s)
+}
 
 /// The profile a program with none is put into.
 const PROFILE: &str = "larp";
@@ -299,6 +335,14 @@ fn write(api: &Api) -> Result<Done, Refused> {
         ok(found, "NvAPI_DRS_FindApplicationByName")?;
     }
 
+    // Record any existing profile-specific DXCache path for `crate::drivercache` before saving.
+    let profile_cache = if added {
+        None
+    } else {
+        read_wstring_setting(api, session.handle, profile, SHADER_DISK_CACHE_PATH_SETTING)
+    };
+    let _ = PROFILE_DXCACHE.set(named_folder(profile_cache));
+
     let mut setting = zeroed::<Setting>();
     setting.version = crate::reflex::version::<Setting>();
     // SAFETY: the session, the profile and an out structure.
@@ -363,6 +407,17 @@ pub fn ensure() -> Outcome {
 #[test]
 fn gpu_tests_leave_the_driver_profile_alone() {
     assert!(matches!(ensure(), Outcome::NotHere(why) if why == "driver profile changes disabled in GPU tests"));
+}
+
+#[test]
+fn profile_dxcache_requires_absolute_folder_path() {
+    assert_eq!(
+        named_folder(Some(r"C:\fixture\larp\dxcache".into())),
+        Some(PathBuf::from(r"C:\fixture\larp\dxcache"))
+    );
+    for other in [None, Some(String::new()), Some("dxcache".into())] {
+        assert_eq!(named_folder(other), None);
+    }
 }
 
 /// Before the host device is made: the setting is in this program's driver

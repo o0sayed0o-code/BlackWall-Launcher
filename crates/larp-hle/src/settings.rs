@@ -47,6 +47,18 @@ pub use menu::{
     input_with_keys,
 };
 
+/// The title's own sharpness of textures by hand (`manual_mip_bias = -1.5` on Series S)
+/// is left out under DLSS, FSR and XeSS unless the player set an explicit value or
+/// `LARP_TITLE_MIP_BIAS=1` (ported from recompdev/tequila v1.0.0, GPL-3.0-or-later).
+fn title_mip_bias_left_out(
+    key: &str,
+    written: Option<f64>,
+    title: Option<f64>,
+    left_out: impl Fn() -> bool,
+) -> bool {
+    key == "manual_mip_bias" && written.is_none() && title.is_some_and(|t| t < 0.0) && left_out()
+}
+
 /// An option's value: one of its choices, or `None`, the title's own (the
 /// layer's, for one of the layer's options).
 type Pick = Option<usize>;
@@ -130,6 +142,16 @@ impl Opt {
             return Some(3.0);
         }
         let value = self.written();
+        if title_mip_bias_left_out(self.def.key, value, title, larp_gpu::dlss::leaves_out_mip_bias) {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::info!(
+                    title,
+                    "settings: manual_mip_bias held at 0 under external upscalers (LARP_TITLE_MIP_BIAS=1 keeps the title's)"
+                );
+            });
+            return Some(0.0);
+        }
         if let Some(step) = tex_upgrades::floor(self.def.key, value, title) {
             return Some(step);
         }
@@ -3025,5 +3047,16 @@ mod tests {
         }
         assert_eq!(parse(def, "0.75").unwrap(), Some(1), "a number names its choice too");
         assert_eq!(parse(def, "0.25"), Some(Some(3)));
+    }
+
+    #[test]
+    fn series_s_negative_manual_mip_bias_left_out_only_under_external_upscalers() {
+        let left_out = |written, title, ours| title_mip_bias_left_out("manual_mip_bias", written, title, || ours);
+        assert!(left_out(None, Some(-1.5), true)); // Series S under FSR/DLSS/XeSS
+        assert!(!left_out(None, Some(-1.5), false)); // native title upscaler
+        assert!(!left_out(None, Some(0.0), true)); // Series X
+        assert!(!left_out(Some(-1.0), Some(-1.5), true)); // explicit player choice preserved
+        assert!(!left_out(None, None, true));
+        assert!(!title_mip_bias_left_out("lod_scale", None, Some(-1.5), || true));
     }
 }

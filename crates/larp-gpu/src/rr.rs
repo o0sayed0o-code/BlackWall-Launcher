@@ -297,30 +297,82 @@ const PRESET_E: u32 = 5;
 const PRESET_F: u32 = 6;
 const PRESET_F_MIN_DRIVER: u32 = 58000;
 
+/// Explicit RR preset override (`LARP_RR_PRESET`): `None` means automatic mode-aware selection
+/// (Model E from Balanced up for 15-75% less dark-scene shimmer, Model F for Performance / Ultra Performance).
+fn asked_preset_raw() -> &'static str {
+    static RAW: OnceLock<String> = OnceLock::new();
+    RAW.get_or_init(|| std::env::var("LARP_RR_PRESET").unwrap_or_default())
+}
+
+#[allow(dead_code)]
 pub(crate) fn preset() -> u32 {
-    static PRESET: OnceLock<u32> = OnceLock::new();
-    *PRESET.get_or_init(|| {
-        let raw = std::env::var("LARP_RR_PRESET").unwrap_or_default();
-        let (preset, fallback) =
-            preset_for(&raw, !crate::vendor::policy().rr_preset_f_driver_check, crate::dlss::driver_version);
-        if let Some(version) = fallback {
+    preset_for_mode(true)
+}
+
+/// Mode-aware Ray Reconstruction preset (ported from recompdev/tequila v1.0.0, GPL-3.0-or-later):
+/// - Explicit `LARP_RR_PRESET` (`D`, `E`, `F`, `default`) always wins.
+/// - Automatic (`""` / `"auto"`): uses Model E from Balanced up (DLAA, UltraQuality, Quality, Balanced)
+///   to avoid Model F's dark-area shimmer, and Model F for Performance / Ultra Performance
+///   (automatically falling back to Model E on NVIDIA drivers below 580.00).
+pub(crate) fn preset_for_mode(performance_mode: bool) -> u32 {
+    static AUTO_LOGGED: std::sync::Once = std::sync::Once::new();
+    let raw = asked_preset_raw();
+    let (preset, fallback) = preset_for_with_mode(
+        raw,
+        performance_mode,
+        !crate::vendor::policy().rr_preset_f_driver_check,
+        crate::dlss::driver_version,
+    );
+    if let Some(version) = fallback {
+        AUTO_LOGGED.call_once(|| {
             tracing::warn!(
                 "DLSS RR: NVIDIA driver {}.{:02} is below 580.00, using preset E instead of F",
                 version / 100, version % 100
             );
-        }
-        preset
-    })
+        });
+    }
+    preset
+}
+
+/// Per-mode Ray Reconstruction hint table passed to NGX at feature creation.
+pub(crate) fn preset_hints() -> [(&'static std::ffi::CStr, u32); 6] {
+    let quality_preset = preset_for_mode(false);
+    let perf_preset = preset_for_mode(true);
+    [
+        (c"RayReconstruction.Hint.Render.Preset.DLAA", quality_preset),
+        (c"RayReconstruction.Hint.Render.Preset.Quality", quality_preset),
+        (c"RayReconstruction.Hint.Render.Preset.Balanced", quality_preset),
+        (c"RayReconstruction.Hint.Render.Preset.Performance", perf_preset),
+        (c"RayReconstruction.Hint.Render.Preset.UltraPerformance", perf_preset),
+        (c"RayReconstruction.Hint.Render.Preset.UltraQuality", quality_preset),
+    ]
 }
 
 /// Return the chosen hint and the driver release if it forced a downgrade.
 /// Wine's emulated NVAPI release cannot establish support for the Windows model.
+#[cfg_attr(not(test), allow(dead_code))]
 fn preset_for(raw: &str, wine: bool, driver: impl FnOnce() -> Option<u32>) -> (u32, Option<u32>) {
+    preset_for_with_mode(raw, true, wine, driver)
+}
+
+fn preset_for_with_mode(
+    raw: &str,
+    performance_mode: bool,
+    wine: bool,
+    driver: impl FnOnce() -> Option<u32>,
+) -> (u32, Option<u32>) {
     let trimmed = raw.trim().to_ascii_lowercase();
     let requested = match trimmed.as_str() {
         "d" | "4" => 4,
         "e" | "5" => PRESET_E,
-        "f" | "6" | "auto" | "" => PRESET_F,
+        "f" | "6" => PRESET_F,
+        "auto" | "" => {
+            if performance_mode {
+                PRESET_F
+            } else {
+                PRESET_E
+            }
+        }
         // NGX 310.9.16 removed A–C. G–O are reserved, including SR presets.
         _ => return (0, None),
     };
@@ -1196,6 +1248,25 @@ mod tests {
         }
         for (raw, hint) in [("default", 0), ("d", 4), ("E", 5), ("k", 0), ("A", 0), ("g", 0), ("4", 4)] {
             assert_eq!(preset_for(raw, false, || panic!("no probe needed")), (hint, None));
+        }
+    }
+
+    #[test]
+    fn rr_auto_uses_preset_e_from_balanced_up_and_f_for_performance() {
+        // Balanced / Quality / DLAA (`performance_mode = false`) defaults to Model E (5).
+        for raw in ["", "auto", " AUTO "] {
+            assert_eq!(preset_for_with_mode(raw, false, false, || Some(61088)), (PRESET_E, None));
+            assert_eq!(preset_for_with_mode(raw, false, false, || Some(57216)), (PRESET_E, None));
+            // Performance / Ultra Performance (`performance_mode = true`) uses Model F (6) on >= 580.00, E below.
+            assert_eq!(preset_for_with_mode(raw, true, false, || Some(61088)), (PRESET_F, None));
+            assert_eq!(preset_for_with_mode(raw, true, false, || Some(57999)), (PRESET_E, Some(57999)));
+        }
+        // Explicit user presets always win across both quality and performance modes.
+        for performance in [false, true] {
+            assert_eq!(preset_for_with_mode("d", performance, false, || Some(61088)), (4, None));
+            assert_eq!(preset_for_with_mode("e", performance, false, || Some(61088)), (PRESET_E, None));
+            assert_eq!(preset_for_with_mode("f", performance, false, || Some(61088)), (PRESET_F, None));
+            assert_eq!(preset_for_with_mode("f", performance, false, || Some(57500)), (PRESET_E, Some(57500)));
         }
     }
 

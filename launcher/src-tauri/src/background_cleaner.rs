@@ -115,10 +115,10 @@ const KNOWN_CLOSEABLE_APPS: &[KnownApp] = &[
     KnownApp { exe: "itunes.exe", display: "iTunes", category: "media", default_selected: false },
     KnownApp { exe: "vlc.exe", display: "VLC Media Player", category: "media", default_selected: false },
     KnownApp { exe: "obs64.exe", display: "OBS Studio", category: "media", default_selected: false },
-    // Cloud Sync & Extra Game Launchers (never Steam/controller daemons!)
-    KnownApp { exe: "onedrive.exe", display: "Microsoft OneDrive", category: "cloud", default_selected: true },
-    KnownApp { exe: "dropbox.exe", display: "Dropbox", category: "cloud", default_selected: true },
-    KnownApp { exe: "googledrivefs.exe", display: "Google Drive", category: "cloud", default_selected: true },
+    // Cloud Sync & Extra Game Launchers (never Steam/controller daemons or OS Cloud Files filters!)
+    // NOTE: `onedrive.exe` and `googledrivefs.exe` hook Windows Cloud Files (`cldflt.sys`) and
+    // Shell Known Folders; they are permanently protected in `PROTECTED_EXACT` below.
+    KnownApp { exe: "dropbox.exe", display: "Dropbox", category: "cloud", default_selected: false },
     KnownApp { exe: "epicgameslauncher.exe", display: "Epic Games Launcher", category: "store", default_selected: true },
     KnownApp { exe: "epicwebhelper.exe", display: "Epic Web Helper", category: "store", default_selected: true },
     KnownApp { exe: "battle.net.exe", display: "Battle.net", category: "store", default_selected: true },
@@ -173,6 +173,13 @@ const PROTECTED_EXACT: &[&str] = &[
     "msmpeng.exe",
     "mpdefendercoreservice.exe",
     "nissrv.exe",
+    // Cloud Files mini-filter (`cldflt.sys`) & Shell Known Folder sync agents
+    // (force-closing these destabilizes Windows file/shell handles & causes launch crashes)
+    "onedrive.exe",
+    "onedrivestandaloneupdater.exe",
+    "filecoauth.exe",
+    "googledrivefs.exe",
+    "dropboxupdate.exe",
     // GPU Drivers & Vendor Software
     "radeonsoftware.exe",
     "amdrsserv.exe",
@@ -264,12 +271,42 @@ pub fn is_allowed_clean_target(exe_name: &str) -> bool {
 #[derive(Clone, Default)]
 pub struct CleanerState {
     restorable: Arc<Mutex<Vec<(String, PathBuf)>>>,
+    /// Only the exact executables the user approved and closed in THIS launch.
+    last_cleaned_exes: Arc<Mutex<Vec<String>>>,
     guard_stop: Arc<AtomicBool>,
 }
 
 impl CleanerState {
     pub fn restorable_count(&self) -> usize {
         self.restorable.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    pub fn guard_targets(&self) -> Vec<String> {
+        self.last_cleaned_exes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    pub fn record_cleaned_exes(&self, exes: &[String]) {
+        let mut guard = self
+            .last_cleaned_exes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        guard.clear();
+        for exe in exes {
+            let lower = exe.trim().to_ascii_lowercase();
+            if is_allowed_clean_target(&lower) && !guard.contains(&lower) {
+                guard.push(lower);
+            }
+        }
+    }
+
+    pub fn clear_guard_targets(&self) {
+        self.last_cleaned_exes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
     }
 
     pub fn stop_guard(&self) {
@@ -286,15 +323,8 @@ impl CleanerState {
         if safe_exes.is_empty() {
             return;
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        // Store a fresh stop token so an older guard thread exits immediately.
-        let prev_stop = self.guard_stop.clone();
-        prev_stop.store(true, Ordering::SeqCst);
-        let token = stop.clone();
-        // Wait: reuse `self.guard_stop` cleanly by resetting to false right before spawn.
         self.guard_stop.store(false, Ordering::SeqCst);
         let flag = self.guard_stop.clone();
-        let _ = token;
         thread::spawn(move || {
             for _ in 0..7200 {
                 // Max ~8 hours safety ceiling
@@ -307,7 +337,8 @@ impl CleanerState {
                 if flag.load(Ordering::SeqCst) {
                     return;
                 }
-                let _ = close_exe_list_internal(&safe_exes, false);
+                // Always send graceful WM_CLOSE first even in guard mode.
+                let _ = close_exe_list_internal(&safe_exes, true);
             }
         });
     }
@@ -548,6 +579,7 @@ pub fn clean_background_apps(
     }
 
     let (closed_apps, closed_pids, restorable) = close_exe_list_internal(&approved, true);
+    state.record_cleaned_exes(&closed_apps);
     state.record_restorable(restorable);
     let launcher_trimmed = trim_launcher_working_set();
 
@@ -820,6 +852,11 @@ mod tests {
             "blackwall-launcher.exe",
             "llama-server.exe",
             "msedgewebview2.exe",
+            "OneDrive.exe",
+            "onedrive.exe",
+            "OneDriveStandaloneUpdater.exe",
+            "FileCoAuth.exe",
+            "GoogleDriveFS.exe",
             "",
         ] {
             assert!(
@@ -835,7 +872,7 @@ mod tests {
 
     #[test]
     fn known_heavy_user_apps_are_allowed_and_unknown_exes_are_rejected_fail_closed() {
-        for ok in ["chrome.exe", "msedge.exe", "Discord.exe", "spotify.exe", "OneDrive.exe"] {
+        for ok in ["chrome.exe", "msedge.exe", "Discord.exe", "spotify.exe"] {
             assert!(!is_protected_process(ok), "{ok} should be cleanable");
             assert!(is_allowed_clean_target(ok), "{ok} should be allowed");
         }
@@ -845,6 +882,21 @@ mod tests {
                 "unknown app {unknown} must be rejected fail-closed"
             );
         }
+    }
+
+    #[test]
+    fn guard_targets_only_track_explicitly_cleaned_allowed_apps() {
+        let state = CleanerState::default();
+        assert!(state.guard_targets().is_empty());
+        state.record_cleaned_exes(&[
+            "chrome.exe".into(),
+            "OneDrive.exe".into(),
+            "explorer.exe".into(),
+            "discord.exe".into(),
+        ]);
+        assert_eq!(state.guard_targets(), vec!["chrome.exe", "discord.exe"]);
+        state.clear_guard_targets();
+        assert!(state.guard_targets().is_empty());
     }
 
     #[test]

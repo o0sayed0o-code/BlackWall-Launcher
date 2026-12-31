@@ -977,18 +977,33 @@ fn evaluate_findings(
         || (obs.startup_tier1_paused && obs.avail_ram_at_start_mb.is_some_and(|mb| mb < 4500))
     {
         let start_mb = obs.avail_ram_at_start_mb.unwrap_or(0);
+        let (detail_en, detail_ar) = if config.launch.background_cleaner {
+            (
+                format!(
+                    "Free RAM at launch ({start_mb} MB) dropped below 4,500 MB, forcing startup pipeline workers to throttle. Background App Cleaner is already enabled — close remaining heavy apps in the pre-launch dialog and add the Windows Defender cache exclusion in System → PC Setup for faster launches."
+                ),
+                format!(
+                    "الرام الحر عند تشغيل اللعبة ({start_mb} MB) كان أقل من 4,500 MB مما أبطأ عمال الشيدرز. منظّف تطبيقات الخلفية مفعّل لديك بالفعل — أغلق التطبيقات الثقيلة المتبقية قبل اللعب وفعّل استثناء Windows Defender لمجلد الكاش من «النظام ← إعداد الجهاز» لتسريع الإقلاع."
+                ),
+            )
+        } else {
+            (
+                format!(
+                    "Free RAM at launch ({start_mb} MB) dropped below 4,500 MB, forcing startup pipeline workers to throttle and pausing Tier-1 graphics preload. Enable Background App Cleaner right in this Assistant window to free RAM before Play."
+                ),
+                format!(
+                    "الرام الحر عند تشغيل اللعبة ({start_mb} MB) كان أقل من 4,500 MB، فاضطر المحرك لخفض عمال الشيدرز وإيقاف التحميل المسبق. فعّل «منظّف تطبيقات الخلفية» مباشرة من نافذة المساعد لتسريع الإقلاع وتقليل التقطيع."
+                ),
+            )
+        };
         out.push(Finding {
             id: "startup_ram_throttle".into(),
             severity: Severity::Warn,
             confidence: 0.95,
             title_en: format!("Startup Pipeline Throttled by Low Free RAM ({start_mb} MB Free)"),
             title_ar: format!("تباطؤ تجهيز الشيدرز عند البدء بسبب نقص الرام الحر ({start_mb} MB متاح)"),
-            detail_en: format!(
-                "Free RAM at launch ({start_mb} MB) dropped below 4,500 MB, forcing startup pipeline workers to throttle and pausing Tier-1 graphics preload. Enable Background App Cleaner right in this Assistant window to free RAM before Play."
-            ),
-            detail_ar: format!(
-                "الرام الحر عند تشغيل اللعبة ({start_mb} MB) كان أقل من 4,500 MB، فاضطر المحرك لخفض عمال الشيدرز وإيقاف التحميل المسبق. فعّل «منظّف تطبيقات الخلفية» مباشرة من نافذة المساعد لتسريع الإقلاع وتقليل التقطيع."
-            ),
+            detail_en,
+            detail_ar,
             evidence: vec![EvidenceItem {
                 timestamp: ts,
                 metric: "ram.avail_at_start_mb".into(),
@@ -996,6 +1011,38 @@ fn evaluate_findings(
                 limit: Some("4500 MB".into()),
             }],
             related_settings: vec!["backgroundCleaner".into(), "backgroundCleanerMode".into(), "preloadNoDepthMode".into(), "prepareMode".into()],
+            mod_name: None,
+            session_id: Some(session_id.into()),
+        });
+    }
+
+    // 2c) Frame Generation Low Real-FPS Warning (< 20 real FPS causes artifacts & input lag — Suspect v3.2.1 insight)
+    let fg_active = values
+        .get("frame_generation")
+        .is_some_and(|v| !v.eq_ignore_ascii_case("off") && !v.eq_ignore_ascii_case("default"));
+    if fg_active
+        && let Some(p50) = metrics.p50_fps.or(metrics.avg_fps)
+        && p50 < 20.0
+    {
+        out.push(Finding {
+            id: "fg_low_base_fps".into(),
+            severity: Severity::Warn,
+            confidence: 0.94,
+            title_en: format!("Frame Generation Active Below 20 Real FPS ({p50:.1} FPS)"),
+            title_ar: format!("توليد الإطارات مفعّل تحت 20 إطاراً حقيقياً ({p50:.1} FPS)"),
+            detail_en: format!(
+                "Observed base frame rate ({p50:.1} FPS) is below 20 FPS while Frame Generation is enabled, which causes heavy ghosting, broken motion, and high input latency. Turn Frame Generation off or raise real FPS above 25+ first."
+            ),
+            detail_ar: format!(
+                "معدل الإطارات الحقيقي ({p50:.1} FPS) أقل من 20 إطاراً مع تفعيل توليد الإطارات (Frame Generation)، مما يسبب تشوّهاً وظلالاً وزيادة التأخير. يُنصح بإيقاف Frame Generation أو رفع الإطارات الحقيقية أولاً."
+            ),
+            evidence: vec![EvidenceItem {
+                timestamp: ts,
+                metric: "fps.base_for_fg".into(),
+                value: format!("{p50:.1} FPS"),
+                limit: Some("20.0 FPS".into()),
+            }],
+            related_settings: vec!["frame_generation".into(), "upscaler_mode".into()],
             mod_name: None,
             session_id: Some(session_id.into()),
         });
@@ -1538,6 +1585,55 @@ mod tests {
         assert!(
             rec.findings.iter().any(|f| f.id == "vram_eviction_thrash"),
             "expected vram_eviction_thrash finding, got {:?}",
+            rec.findings
+        );
+    }
+
+    #[test]
+    fn startup_ram_throttle_adapts_wording_when_cleaner_already_enabled_and_warns_low_fg_fps() {
+        let mut obs = LiveObserver::new(true, "live_and_post".into());
+        obs.observe_line("host pipeline workers: started workers=4 while_held=4 logical=16 ram_gib=Some(9) avail_phys_mb=Some(4370)");
+        obs.observe_line("pipelines: graphics preload admission changed tier=1 paused=true floor_mb=2048");
+        for _ in 0..6 {
+            obs.observe_line("times between presents over 90 frames: shortest 50.0 ms, median 58.0, 95th percentile 65.0, 99th 72.0, longest 80.0; total interval 5100000 us");
+            obs.observe_line("17.2 fps, 58.1 ms/frame (6.0 ms preparing: copies 0.2 ms), 4500 draws/frame");
+        }
+
+        let hw = legion_go_hw();
+        let mut cfg = Config::default();
+        cfg.launch.background_cleaner = true;
+        let vals = Values::from([("frame_generation".into(), "2x".into())]);
+        let tmp = tempfile::tempdir().unwrap();
+        let rec = obs.finalize(
+            &hw,
+            &cfg,
+            &vals,
+            tmp.path(),
+            false,
+            None,
+            RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            &[],
+            &[],
+        );
+
+        let throttle = rec
+            .findings
+            .iter()
+            .find(|f| f.id == "startup_ram_throttle")
+            .expect("expected startup_ram_throttle finding");
+        assert!(
+            throttle.detail_en.contains("already enabled"),
+            "must recognize backgroundCleaner is already enabled: {}",
+            throttle.detail_en
+        );
+        assert!(
+            throttle.detail_ar.contains("مفعّل لديك بالفعل"),
+            "Arabic wording must recognize cleaner is already enabled: {}",
+            throttle.detail_ar
+        );
+        assert!(
+            rec.findings.iter().any(|f| f.id == "fg_low_base_fps"),
+            "expected fg_low_base_fps warning when FG=2x below 20 FPS: {:?}",
             rec.findings
         );
     }

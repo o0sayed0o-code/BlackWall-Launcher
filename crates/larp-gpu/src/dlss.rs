@@ -141,6 +141,17 @@ pub fn external_requested() -> bool {
     wanted() && NOT_USED.get().is_none() && asked_upscaler() != OWN
 }
 
+/// Whether the sharpness the title gives its textures by hand (`manual_mip_bias`: -1.5 levels on
+/// Series S, 0 on Series X), beside what its upscaler asks for, is left out: always under DLSS,
+/// FSR and XeSS. Made for the console's own upscaler, it draws fine patterns too sharp for ours,
+/// as shimmering stripes and dots. `LARP_TITLE_MIP_BIAS=1` keeps the title's.
+/// Ported from recompdev/tequila v1.0.0 (GPL-3.0-or-later).
+pub fn leaves_out_mip_bias() -> bool {
+    static KEPT: OnceLock<bool> = OnceLock::new();
+    let kept = *KEPT.get_or_init(|| std::env::var("LARP_TITLE_MIP_BIAS").is_ok_and(|v| v.trim() == "1"));
+    !kept && external_requested()
+}
+
 /// Whether the player's choice leaves the upscaling to DLSS where it is there.
 pub(crate) fn dlss_chosen() -> bool {
     wanted() && matches!(ASKED_UPSCALER.load(Relaxed), DEFAULT | DLSS)
@@ -1409,8 +1420,10 @@ pub extern "system" fn query(context: *mut *mut c_void, desc: *mut u8) -> u32 {
             if render == 0 || out.is_null() {
                 return FFX_PARAMETER;
             }
-            // As FSR: 8 times the ratio of pixel areas.
-            let count = (8.0f32 * (display as f32 / render as f32).powf(2.0)) as i32;
+            // Ray Reconstruction gathers over at least 32 jitter positions even at DLAA/Quality (Darner #1229).
+            let other = !ctx.is_null() && unsafe { (*ctx.cast::<Context>()).xess.is_some() };
+            let rr = !other && upscaler() == DLSS && crate::rr::ready();
+            let count = jitter_phases(render, display, rr);
             // SAFETY: the title's out pointer.
             unsafe { out.write(count) };
             FFX_OK
@@ -1469,6 +1482,22 @@ fn once_failed(what: &str, result: u32) {
             "DLSS: a call failed; the title's upscaled picture is not written (said once; counted)"
         );
     }
+}
+
+/// Ray Reconstruction gathers its picture over at least 32 jitter positions,
+/// including DLAA/Quality/Balanced where few or no pixels are dropped (Darner #1229).
+const RR_PHASES: i32 = 32;
+
+/// Jitter phase count for a render width and display width (as FSR: 8x pixel area ratio,
+/// floored to 32 when DLSS Ray Reconstruction is active).
+fn jitter_phases(render: u32, display: u32, rr: bool) -> i32 {
+    let count = (8.0f32 * (display as f32 / render as f32).powf(2.0)) as i32;
+    if rr { count.max(RR_PHASES) } else { count }
+}
+
+/// Whether NGX perf-quality value `quality` is Performance (0) or UltraPerformance (3).
+const fn is_performance_quality(quality: i32) -> bool {
+    matches!(quality, 0 | 3)
 }
 
 /// The perf-quality value for a render-to-output ratio. Ultra Quality (0.77) is told as MaxQuality: NGX has a value for
@@ -1575,38 +1604,35 @@ fn make_feature(
     map.set_i32(c"DLSS.Feature.Create.Flags", flags);
     map.set_i32(c"DLSS.Enable.Output.Subrects", 0);
     map.set_i32(c"FreeMemOnReleaseFeature", 1);
-    let (feature_id, hints, preset_val) = if let Some(is_packed) = packed {
+    let (feature_id, hints_and_presets, preset_val) = if let Some(is_packed) = packed {
         map.set_i32(c"DLSS.Denoise.Mode", 1);
         map.set_u32(c"DLSS.Roughness.Mode", u32::from(is_packed));
         map.set_u32(c"DLSS.Use.HW.Depth", 1);
+        // Tequila v1.0.0: default RR uses Model E from Balanced up (15-75% less dark shimmer)
+        // and Model F for Performance / Ultra Performance (falling back to E on < 580.00 drivers).
+        let active_preset = crate::rr::preset_for_mode(is_performance_quality(quality));
         (
             NGX_FEATURE_SUPER_SAMPLING_DENOISING,
-            [
-                c"RayReconstruction.Hint.Render.Preset.DLAA",
-                c"RayReconstruction.Hint.Render.Preset.Quality",
-                c"RayReconstruction.Hint.Render.Preset.Balanced",
-                c"RayReconstruction.Hint.Render.Preset.Performance",
-                c"RayReconstruction.Hint.Render.Preset.UltraPerformance",
-                c"RayReconstruction.Hint.Render.Preset.UltraQuality",
-            ],
-            crate::rr::preset(),
+            crate::rr::preset_hints(),
+            active_preset,
         )
     } else {
+        let sr = sr_preset(ngx.preset, ngx.without_fp8, quality);
         (
             NGX_FEATURE_SUPER_SAMPLING,
             [
-                c"DLSS.Hint.Render.Preset.DLAA",
-                c"DLSS.Hint.Render.Preset.Quality",
-                c"DLSS.Hint.Render.Preset.Balanced",
-                c"DLSS.Hint.Render.Preset.Performance",
-                c"DLSS.Hint.Render.Preset.UltraPerformance",
-                c"DLSS.Hint.Render.Preset.UltraQuality",
+                (c"DLSS.Hint.Render.Preset.DLAA", sr),
+                (c"DLSS.Hint.Render.Preset.Quality", sr),
+                (c"DLSS.Hint.Render.Preset.Balanced", sr),
+                (c"DLSS.Hint.Render.Preset.Performance", sr),
+                (c"DLSS.Hint.Render.Preset.UltraPerformance", sr),
+                (c"DLSS.Hint.Render.Preset.UltraQuality", sr),
             ],
-            sr_preset(ngx.preset, ngx.without_fp8, quality),
+            sr,
         )
     };
-    for hint in hints {
-        map.set_u32(hint, preset_val);
+    for (hint, val) in hints_and_presets {
+        map.set_u32(hint, val);
     }
     let mut handle = std::ptr::null_mut();
     // (What the feature takes of the card is in no pool of the account:
@@ -4330,5 +4356,18 @@ mod tests {
         state::stand_down("a pass");
         assert!(of_now(performance) && state::frame_begins(true) && state::frame_reset());
         assert!(!of_now(performance));
+    }
+
+    #[test]
+    fn ray_reconstruction_uses_at_least_32_jitter_phases() {
+        // DLAA (1:1): FSR formula = 8, RR floors to 32 (Darner #1229).
+        assert_eq!(super::jitter_phases(1920, 1920, false), 8);
+        assert_eq!(super::jitter_phases(1920, 1920, true), 32);
+        // Quality (1.5x): 8 * 2.25 = 18, RR floors to 32.
+        assert_eq!(super::jitter_phases(1280, 1920, false), 18);
+        assert_eq!(super::jitter_phases(1280, 1920, true), 32);
+        // Ultra Performance (3x): 8 * 9 = 72, kept above 32 for both.
+        assert_eq!(super::jitter_phases(640, 1920, false), 72);
+        assert_eq!(super::jitter_phases(640, 1920, true), 72);
     }
 }

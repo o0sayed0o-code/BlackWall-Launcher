@@ -299,8 +299,10 @@ impl Runner {
                 launcher_state.bg_prewarm.stop(Some(&output.app));
             }
             // M6 Resource Governor + v1.5.0 Pre-Launch RAM Headroom & WebView2 Auto-Trim:
-            // Unload local LLM, trim launcher/WebView2 working set, and start play-session cleaner guard.
+            // Unload local LLM, trim launcher/WebView2 working set, and start play-session cleaner guard
+            // ONLY for apps the user explicitly approved and closed for THIS launch.
             let mut guard_started = false;
+            let play_started_at = std::time::Instant::now();
             if kind == Kind::Play {
                 let (cleaner, trimmed, ram) = {
                     let launcher_state = output.app.state::<crate::Launcher>();
@@ -317,16 +319,7 @@ impl Runner {
                     if config.launch.background_cleaner { &config.launch.background_cleaner_mode } else { "off" },
                 ));
                 if config.launch.background_cleaner && config.launch.background_cleaner_guard {
-                    let scan = crate::background_cleaner::scan_background_apps(
-                        &config.launch.background_cleaner_exclusions,
-                        &cleaner,
-                    );
-                    let watch: Vec<String> = scan
-                        .apps
-                        .into_iter()
-                        .filter(|a| a.selected_by_default && !a.excluded)
-                        .map(|a| a.exe_name)
-                        .collect();
+                    let watch = cleaner.guard_targets();
                     if !watch.is_empty() {
                         cleaner.start_guard(watch);
                         guard_started = true;
@@ -350,12 +343,17 @@ impl Runner {
             );
             drop(_discord);
             if kind == Kind::Play {
+                let session_long_enough = result.is_ok() && play_started_at.elapsed().as_secs() >= 10;
                 let restored_count = {
                     let launcher_state = output.app.state::<crate::Launcher>();
                     if guard_started {
                         launcher_state.cleaner.stop_guard();
                     }
-                    if config.launch.background_cleaner && config.launch.background_cleaner_restore {
+                    launcher_state.cleaner.clear_guard_targets();
+                    if config.launch.background_cleaner
+                        && config.launch.background_cleaner_restore
+                        && session_long_enough
+                    {
                         launcher_state.cleaner.restore_closed_apps().len()
                     } else {
                         0

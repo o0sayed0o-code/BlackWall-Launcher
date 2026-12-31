@@ -318,6 +318,10 @@ fn build_changes_for_goal(
         .and_then(|m| m.p50_fps.or(m.avg_fps))
         .is_some_and(|fps| fps < effective_floor);
 
+    let crashed_or_short = input.session_metrics.is_some_and(|m| {
+        m.crashed || (m.gameplay_windows < 3 && m.p50_fps.or(m.avg_fps).is_none())
+    });
+
     let perf_stressed = gpu_bound
         || cpu_bound
         || stutter
@@ -325,10 +329,11 @@ fn build_changes_for_goal(
         || vram_pressure
         || ram_pressure
         || gpu_hang
-        || low_fps;
+        || low_fps
+        || crashed_or_short;
 
     // Monotonic Do-No-Harm Guard: never raise GPU/CPU/VRAM load above the user's current
-    // lighter settings while stressed, unless the user explicitly clicked Visual Quality.
+    // lighter settings while stressed or after a crash/0-window run, unless the user explicitly clicked Visual Quality.
     let do_no_harm = perf_stressed && !(goal == Goal::VisualQuality && explicit_goal_request);
 
     for f in input.findings {
@@ -386,7 +391,7 @@ fn build_changes_for_goal(
             });
         } else if matches!(
             f.id.as_str(),
-            "pagefile_oom" | "low_memory_32bit" | "shader_prep_incomplete"
+            "pagefile_oom" | "low_memory_32bit" | "shader_prep_incomplete" | "fg_low_base_fps"
         ) {
             used.push(f.id.clone());
             advisories.push(Advisory {
@@ -397,6 +402,18 @@ fn build_changes_for_goal(
                 mod_name: None,
             });
         }
+    }
+
+    // Never propose blind setting jumps right after a crash or 0-window launch unless explicitly requested.
+    if crashed_or_short && !explicit_goal_request {
+        advisories.push(Advisory {
+            id: "short_or_crashed_session".into(),
+            severity: Severity::Info,
+            text_en: "The latest launch ended before gameplay telemetry was captured (crash or < 3 gameplay windows). Your current settings were preserved untouched to avoid blind changes.".into(),
+            text_ar: "انتهت آخر جلسة قبل جمع بيانات لعب كافية (كراش مبكر أو أقل من 3 نوافذ لعب). تم الحفاظ على إعداداتك الحالية كما هي دون تغييرات عشوائية.".into(),
+            mod_name: None,
+        });
+        return (Vec::new(), advisories, used);
     }
 
     // Regression Detector Advisory: warn when performance dropped after the latest AI apply.
@@ -1055,14 +1072,23 @@ fn build_changes_for_goal(
     // --- 10) Deterministic VRAM Fit Refinement Loop (Guarantees 0% Over-Budget!) ---
     enforce_vram_fit(profile, input, &mut target_changes, &mut push_override_helper);
 
-    // --- 11) Filter out effective no-ops (including omitted layer defaults) & Anti-Oscillation Hysteresis ---
+    // --- 11) Filter out effective no-ops (including omitted layer defaults), Anti-Oscillation & Undo Respect ---
     target_changes.retain(|c| !is_effective_noop(input.config, input.values, c));
+    let undone_blocked_before = target_changes.len();
     apply_hysteresis_filter(
         &mut target_changes,
         input.recent_audit,
         explicit_goal_request,
         perf_stressed,
         vram_critical || gpu_hang,
+    );
+    let undo_suppressed = apply_undo_and_quality_guard(
+        &mut target_changes,
+        input.recent_audit,
+        input.recent_sessions,
+        input.session_metrics,
+        explicit_goal_request,
+        vram_pressure || vram_critical || gpu_hang,
     );
 
     // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 render/in-game changes!) ---
@@ -1075,7 +1101,7 @@ fn build_changes_for_goal(
                 | "preloadNoDepthMode"
         )
     });
-    if !has_render_change && perf_stressed {
+    if !has_render_change && perf_stressed && !undo_suppressed {
         run_escalation_pass(
             profile,
             input,
@@ -1097,6 +1123,14 @@ fn build_changes_for_goal(
             perf_stressed,
             vram_critical || gpu_hang,
         );
+        let _ = apply_undo_and_quality_guard(
+            &mut target_changes,
+            input.recent_audit,
+            input.recent_sessions,
+            input.session_metrics,
+            explicit_goal_request,
+            vram_pressure || vram_critical || gpu_hang,
+        );
 
         // If every safe lever is genuinely already at its recommended floor, be transparent!
         if target_changes.is_empty() {
@@ -1108,6 +1142,14 @@ fn build_changes_for_goal(
                 mod_name: None,
             });
         }
+    } else if undo_suppressed && undone_blocked_before > target_changes.len() {
+        advisories.push(Advisory {
+            id: "undo_respected".into(),
+            severity: Severity::Info,
+            text_en: "Respected your recent Undo — skipped re-applying quality downgrades you rejected while VRAM remains safe (< 88%). Choose a goal preset explicitly anytime if you want a new plan.".into(),
+            text_ar: "تم احترام تراجعك (Undo) الأخير — تجنّب المساعد إعادة اقتراح تخفيض الجودة الذي رفضته ما دامت ذاكرة VRAM آمنة (< 88%). يمكنك اختيار هدف جديد صراحةً في أي وقت.".into(),
+            mod_name: None,
+        });
     }
 
     // Keep plan compact and prioritized (<= MAX_CHANGES_PER_PLAN)
@@ -1356,6 +1398,101 @@ fn apply_hysteresis_filter(
         }
         false
     });
+}
+
+/// Respects explicit user `Undo` decisions and protects visual quality against
+/// diminishing-returns downgrades (e.g., when lowering `upscaler_mode` or
+/// `draw_scale` previously failed to gain FPS and VRAM is safe).
+///
+/// Returns `true` if any proposed downgrade was suppressed because the user
+/// recently undid it.
+fn apply_undo_and_quality_guard(
+    changes: &mut Vec<SettingChange>,
+    recent_audit: &[AuditEntry],
+    recent_sessions: &[SessionRecord],
+    current_metrics: Option<&SessionMetrics>,
+    explicit_goal_request: bool,
+    vram_or_hang_hazard: bool,
+) -> bool {
+    if explicit_goal_request || vram_or_hang_hazard || recent_audit.is_empty() {
+        return false;
+    }
+
+    // Only enforce when the latest audit action is an explicit `"undo"` (the user
+    // hasn't accepted a newer apply since reverting).
+    let Some(last_entry) = recent_audit.last() else {
+        return false;
+    };
+    if last_entry.action != "undo" {
+        return false;
+    }
+
+    // Match the undone `"apply"` entry by snapshot id (`undo-<snap_id>`) or `plan_id`.
+    let target_snap_id = last_entry.id.strip_prefix("undo-").unwrap_or("");
+    let undone_apply = recent_audit.iter().rev().find(|e| {
+        e.action == "apply"
+            && ((!target_snap_id.is_empty() && e.id == target_snap_id)
+                || e.plan_id == last_entry.plan_id)
+    });
+    let Some(undone_apply) = undone_apply else {
+        return false;
+    };
+
+    let mut undone_transitions: Vec<(String, String, String)> = Vec::new();
+    for line in &undone_apply.summary {
+        if let Some((key, rest)) = line.split_once(':')
+            && let Some((from, to)) = rest.split_once("->")
+        {
+            undone_transitions.push((
+                key.trim().to_owned(),
+                from.trim().to_owned(),
+                to.trim().to_owned(),
+            ));
+        }
+    }
+    if undone_transitions.is_empty() {
+        return false;
+    }
+
+    // Check whether the session played while the undone downgrade was active actually
+    // failed to improve FPS vs the restored session (diminishing-returns confirmation).
+    let quality_keys = [
+        "upscaler_mode",
+        "upscaler_sharpening",
+        "draw_scale",
+        "crowd_density",
+        "traffic_density",
+        "texture_detail",
+    ];
+    let undone_session_p50 = recent_sessions
+        .iter()
+        .rev()
+        .find(|s| s.started_at >= undone_apply.timestamp && s.ended_at <= last_entry.timestamp)
+        .and_then(|s| s.metrics.p50_fps.or(s.metrics.avg_fps));
+    let current_p50 = current_metrics.and_then(|m| m.p50_fps.or(m.avg_fps));
+    let no_fps_gain_from_downgrade = undone_session_p50
+        .zip(current_p50)
+        .is_some_and(|(lower_p50, cur_p50)| cur_p50 + 1.5 >= lower_p50);
+
+    let before_len = changes.len();
+    changes.retain(|ch| {
+        let matches_undone = undone_transitions
+            .iter()
+            .any(|(k, from, to)| k == &ch.key && &ch.from == from && &ch.to == to);
+        if matches_undone {
+            return false;
+        }
+        // Also block further stepping down the same visual quality levers when the user
+        // just reverted a downgrade that gave zero FPS improvement.
+        if no_fps_gain_from_downgrade
+            && quality_keys.contains(&ch.key.as_str())
+            && is_step_down(&ch.key, &ch.from, &ch.to)
+        {
+            return false;
+        }
+        true
+    });
+    changes.len() < before_len
 }
 
 /// Detects whether performance or VRAM fit regressed after the latest applied AI plan.
@@ -2511,6 +2648,156 @@ mod tests {
         assert!(
             !plan.changes.iter().any(|c| c.key == "texture_detail"),
             "Texture detail must stay sharper when VRAM is at 71.8%"
+        );
+    }
+
+    #[test]
+    fn crashed_or_zero_window_session_preserves_settings_without_blind_jumps() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let cfg = Config::default();
+        let values = Values::from([
+            ("upscaler_mode".into(), "performance".into()),
+            ("frame_rate".into(), "30".into()),
+            ("draw_scale".into(), "50%".into()),
+            ("crowd_density".into(), "25%".into()),
+            ("traffic_density".into(), "25%".into()),
+            ("texture_detail".into(), "2 levels down".into()),
+        ]);
+        let crashed_metrics = SessionMetrics {
+            duration_secs: 5,
+            crashed: true,
+            crash_summary: Some("Crash (0xC0000005 access violation)".into()),
+            gameplay_windows: 0,
+            ..Default::default()
+        };
+        let plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(7377),
+            config: &cfg,
+            values: &values,
+            goal: Goal::Handheld,
+            findings: &[],
+            session_metrics: Some(&crashed_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: false,
+        })
+        .expect("plan after crash must validate");
+        assert!(
+            plan.changes.is_empty(),
+            "Must NOT blindly jump settings after a 5s crash, got: {:?}",
+            plan.changes.iter().map(|c| (&c.key, &c.from, &c.to)).collect::<Vec<_>>()
+        );
+        assert!(
+            plan.advisories.iter().any(|a| a.id == "short_or_crashed_session"),
+            "Expected short_or_crashed_session advisory"
+        );
+    }
+
+    #[test]
+    fn recent_undo_is_respected_and_not_reproposed_when_vram_safe() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let mut cfg = Config::default();
+        cfg.launch.console = "series-s".into();
+        cfg.launch.resolution = "1280x800".into();
+        cfg.launch.background_cleaner = true;
+        cfg.launch.prepare_mode = "balanced".into();
+        cfg.launch.lazy_pipelines = true;
+        cfg.launch.allow_tearing = true;
+        cfg.launch.vsync = false;
+        cfg.launch.async_compute = true;
+        cfg.launch.rain_fix = true;
+        let values = Values::from([
+            ("upscaler".into(), "fsr".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("upscaler_sharpening".into(), "0.2".into()),
+            ("frame_rate".into(), "40".into()),
+            ("draw_scale".into(), "70%".into()),
+            ("crowd_density".into(), "50%".into()),
+            ("traffic_density".into(), "50%".into()),
+            ("perf_alerts".into(), "auto".into()),
+        ]);
+        let audit = vec![
+            AuditEntry {
+                id: "snap-100".into(),
+                timestamp: 100,
+                action: "apply".into(),
+                plan_id: "bw-handheld-test".into(),
+                goal: Goal::Handheld,
+                profile_name: "AI Tuned".into(),
+                change_count: 5,
+                summary: vec![
+                    "upscaler_mode: balanced -> performance".into(),
+                    "frame_rate: 40 -> 30".into(),
+                    "draw_scale: 70% -> 60%".into(),
+                    "crowd_density: 50% -> 40%".into(),
+                    "traffic_density: 50% -> 40%".into(),
+                ],
+            },
+            AuditEntry {
+                id: "undo-snap-100".into(),
+                timestamp: 250,
+                action: "undo".into(),
+                plan_id: "bw-handheld-test".into(),
+                goal: Goal::Handheld,
+                profile_name: "AI Tuned".into(),
+                change_count: 5,
+                summary: vec!["Restored snapshot snap-100".into()],
+            },
+        ];
+        let metrics = SessionMetrics {
+            duration_secs: 131,
+            avg_fps: Some(19.4),
+            p50_fps: Some(20.7),
+            p1_low_fps: Some(8.5),
+            vram_peak_mb: Some(7377),
+            vram_budget_mb: Some(10247),
+            gameplay_windows: 12,
+            ..Default::default()
+        };
+        let findings = vec![Finding {
+            id: "gpu_bound".into(),
+            severity: Severity::Warn,
+            confidence: 0.88,
+            title_en: "GPU limited".into(),
+            title_ar: "محدود بالكرت".into(),
+            detail_en: "Median 20.7 FPS".into(),
+            detail_ar: "الوسيط 20.7".into(),
+            evidence: vec![],
+            related_settings: vec!["upscaler_mode".into(), "draw_scale".into()],
+            mod_name: None,
+            session_id: Some("s2".into()),
+        }];
+        let plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(7377),
+            config: &cfg,
+            values: &values,
+            goal: Goal::Handheld,
+            findings: &findings,
+            session_metrics: Some(&metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &audit,
+            recent_sessions: &[],
+            explicit_goal_request: false,
+        })
+        .expect("plan after undo must validate");
+        assert!(
+            !plan.changes.iter().any(|c| c.key == "upscaler_mode" && c.to == "performance"),
+            "Must respect recent Undo of upscaler_mode downgrade when VRAM is safe"
+        );
+        assert!(
+            !plan.changes.iter().any(|c| c.key == "draw_scale" && c.to == "60%"),
+            "Must respect recent Undo of draw_scale downgrade when VRAM is safe"
+        );
+        assert!(
+            plan.advisories.iter().any(|a| a.id == "undo_respected"),
+            "Expected undo_respected advisory"
         );
     }
 

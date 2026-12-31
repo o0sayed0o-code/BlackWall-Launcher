@@ -329,7 +329,12 @@ fn in_driver_cache(path: &str, resolved: Option<&str>) -> bool {
     path.contains("\\nvidia\\dxcache\\") || resolved.is_some_and(|dir| path.starts_with(dir))
 }
 
+/// The folder of the driver's shader cache: the one this program's driver profile names
+/// (`crate::nvprofile::profile_dxcache`), else the driver's shared `%LOCALAPPDATA%\NVIDIA\DXCache`.
 fn cache_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = crate::nvprofile::profile_dxcache() {
+        return Some(dir.to_owned());
+    }
     Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("NVIDIA").join("DXCache"))
 }
 
