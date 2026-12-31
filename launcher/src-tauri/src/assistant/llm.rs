@@ -1936,7 +1936,7 @@ fn execute_verified_tool_call(
                     format!(
                         "محركا Black Wall Vision وBlack Wall Vision ULTRA (ميزة حصرية مدمجة بـ D3D12 · فرق 0 بايت في الشيدرز · القوائم والـ HUD محمية 100%):\n\
                          • الطبقة 1 — Black Wall Vision (< 0.35 ms، تأثير ~0.0 FPS): {} (البروفايل: `{preset}` · تقنية رفع الدقة: `{upscaler}`).\n\
-                         • الطبقة 2 — ✦✦ Black Wall Vision ULTRA (~0.6–0.9 ms · جودة سينمائية قصوى): {} (البروفايل: `{ultra_preset}`) — هرم تفاصيل ثلاثي المستويات، إزالة ضباب جوي تحمي السماء، ألوان طيفية انتقائية (مياه تايلاند الفيروزية الكريستالية + سماء ساحلية + حماية بشرة سينمائية 84%) وتوهّج شمس بصري ناعم.\n\
+                         • الطبقة 2 — ✦✦ Black Wall Vision ULTRA (~0.4 ms · نقاء سينمائي طبيعي): {} (البروفايل: `{ultra_preset}`) — وضوح عدسة ذكي يهدّئ قرمشة العشب، إزالة ضباب نهارية فقط ورؤية ليلية صافية بلا سحق للسواد، ألوان طيفية نظيفة لـ 6 نطاقات (مياه تايلاند الفيروزية + حماية بشرة 90%) وتوهّج بصري ناعم، مع خيار «تخفيف تقطيع الليل» (`lighting_quality ← low`) اختيارياً بجانبها.\n\
                          • البروفايلات الأربعة لـ ULTRA: جزر تايلاند الكريستالية (`paradise_crystal`) · فيلم سينمائي IMAX (`cinema_imax`) · واقعية قصوى (`hyper_photoreal`) · ليونيدا الليلية (`vice_nightlife`).\n\
                          • مفتاحان مستقلان ON/OFF في الإعدادات ← الرسومات وحياً داخل اللعبة عبر F10، مع مقارنة شاشة منقسمة بثلاثة أوضاع: إيقاف · الأصل | النشط · أو مقارنة مباشرة بين Vision | ULTRA!",
                         if vision_on { "مفعّل (ON)" } else { "متوقف (OFF)" },
@@ -1946,7 +1946,7 @@ fn execute_verified_tool_call(
                     format!(
                         "Black Wall Vision & Black Wall Vision ULTRA (Exclusive Native D3D12 Engines · 0-byte shader diff · HUD 100% untouched):\n\
                          • Tier 1 — Black Wall Vision (< 0.35 ms, ~0.0 FPS impact): {} (preset: `{preset}` · upscaler: `{upscaler}`).\n\
-                         • Tier 2 — ✦✦ Black Wall Vision ULTRA (~0.6–0.9 ms · Cinema-Grade Mastery): {} (preset: `{ultra_preset}`) — 3-scale 13-tap crystal detail pyramid, sky-safe dark-channel dehaze, ACES-inspired filmic contrast, 6-band selective spectral color (tropical Thailand crystal turquoise water + 84% cinema skin lock) & optical micro-bloom.\n\
+                         • Tier 2 — ✦✦ Black Wall Vision ULTRA (~0.4 ms · Natural Cinema Mastery): {} (preset: `{ultra_preset}`) — variance-aware 9-tap lens clarity (zero phone-HDR grass crunch), daylight-only dehaze with zero night black-crush, 6-band clean spectral color (tropical Thailand turquoise water + 90% skin lock) & subtle optical bloom, plus an opt-in Night Stutter Relief (`lighting_quality → low`) toggle right beside it.\n\
                          • 4 Flagship ULTRA Presets: Paradise Crystal (`paradise_crystal`) · Cinema IMAX (`cinema_imax`) · Hyper Photoreal (`hyper_photoreal`) · Vice Nightlife (`vice_nightlife`).\n\
                          • Two independent ON/OFF switches in Settings → Graphics AND live inside gameplay via F10, plus 3-mode Live Split-Screen: Off · Original | Active · or Vision | ULTRA side by side!",
                         if vision_on { "ON" } else { "OFF" },

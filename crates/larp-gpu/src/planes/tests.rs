@@ -289,15 +289,39 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
         let ocean_gain = sat(ocean_ultra) - sat(dull_ocean);
         let skin_ultra_gain = sat(skin_ultra) - sat(natural_skin);
         assert!(
-            ocean_gain > 0.08 && ocean_ultra[2] > dull_ocean[2] && ocean_ultra[1] > dull_ocean[1],
+            ocean_gain > 0.05 && ocean_ultra[2] > dull_ocean[2] && ocean_ultra[1] > dull_ocean[1],
             "Paradise Crystal must transform dull ocean into brighter crystal turquoise: {dull_ocean:?} -> {ocean_ultra:?} (gain={ocean_gain:.4})"
         );
         assert!(
-            skin_ultra_gain < ocean_gain,
-            "Cinema Skin Lock must keep skin saturation gain ({skin_ultra_gain:.4}) well below crystal water ({ocean_gain:.4})"
+            skin_ultra_gain < ocean_gain * 0.5,
+            "90% Cinema Skin Lock must keep skin saturation gain ({skin_ultra_gain:.4}) minimal vs crystal water ({ocean_gain:.4})"
         );
 
-        // Verify ALL 4 ULTRA presets in both SDR and HDR10 produce valid, finite pixels
+        // ZERO NIGHT BLACK-CRUSH VERIFICATION: dark night shadows (RGB ~22/255) must stay
+        // readable (>= original brightness) across BOTH Tier 1 Vision and ALL 4 ULTRA presets!
+        let night_shadow = [0.085_f32, 0.090_f32, 0.098_f32, 1.0_f32];
+        let pure_black = [0.0_f32, 0.0_f32, 0.0_f32, 1.0_f32];
+        let luma_srgb = |c: [f32; 4]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        let night_orig_l = luma_srgb(night_shadow);
+
+        let night_t1 = pixel(night_shadow, Layer::Vision(vivid), false)?;
+        assert!(
+            luma_srgb(night_t1) >= night_orig_l - 0.002,
+            "Tier 1 Vision must NEVER crush dark night shadows: orig={night_orig_l:.4} -> {night_t1:?}"
+        );
+        let black_t1 = pixel(pure_black, Layer::Vision(vivid), false)?;
+        assert!(luma_srgb(black_t1) < 0.001, "Tier 1 must keep pure black 0.0: {black_t1:?}");
+
+        // NATURAL DAYTIME GRASS VERIFICATION: sunlit grass must NOT explode into phone-HDR neon!
+        let sunlit_grass = [0.46_f32, 0.56_f32, 0.22_f32, 1.0_f32];
+        let grass_ultra = pixel(sunlit_grass, Layer::VisionUltra(paradise), false)?;
+        let grass_sat_gain = sat(grass_ultra) - sat(sunlit_grass);
+        assert!(
+            grass_sat_gain < 0.05 && grass_ultra[1] <= sunlit_grass[1] + 0.08,
+            "Paradise Crystal must keep sunlit grass natural without phone-HDR neon blowup: {sunlit_grass:?} -> {grass_ultra:?} (sat_gain={grass_sat_gain:.4})"
+        );
+
+        // Verify ALL 4 ULTRA presets in SDR, HDR10, dark night visibility & pure-black preservation
         for up in [
             crate::vision::UltraPreset::ParadiseCrystal,
             crate::vision::UltraPreset::CinemaImax,
@@ -311,6 +335,13 @@ fn color_filter_sdr_and_hdr10_pixels() -> windows::core::Result<()> {
                 split_pos: 0.5,
                 color_filter_reduction: 0.0,
             };
+            let night_out = pixel(night_shadow, Layer::VisionUltra(params), false)?;
+            assert!(
+                luma_srgb(night_out) >= night_orig_l,
+                "{up:?} must NEVER crush dark night visibility: orig={night_orig_l:.4} -> {night_out:?}"
+            );
+            let blk_out = pixel(pure_black, Layer::VisionUltra(params), false)?;
+            assert!(luma_srgb(blk_out) < 0.001, "{up:?} must keep pure black 0.0: {blk_out:?}");
             for hdr_flag in [false, true] {
                 let out = pixel(hdr_sample, Layer::VisionUltra(params), hdr_flag)?;
                 assert!(out.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.0), "{up:?} hdr={hdr_flag} -> {out:?}");

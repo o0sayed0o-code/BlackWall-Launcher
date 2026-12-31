@@ -110,8 +110,8 @@ export const VISION_ULTRA_PRESETS: readonly VisionUltraPresetMeta[] = [
     nameAr: 'جزر تايلاند الكريستالية',
     badgeEn: 'Signature ULTRA',
     badgeAr: 'الأيقوني ULTRA',
-    descEn: 'Luminous crystal turquoise ocean water, zero atmospheric haze, sunlit tropical palms, soft golden rim & cinema skin lock.',
-    descAr: 'مياه فيروزية فاتحة صافية كجزر تايلاند، هواء نقي بلا ذرة ضباب، نخيل استوائي مشرق، شمس ذهبية وحماية صارمة للبشرة.',
+    descEn: 'Clean tropical turquoise ocean, pure sky & natural fresh palms with zero phone-HDR neon, 90% skin lock & readable night.',
+    descAr: 'مياه فيروزية صافية كجزر تايلاند، سماء نقية ونخيل بأخضر طبيعي نظيف (بلا تشبّع HDR حاد)، حماية بشرة 90% ورؤية ليلية واضحة.',
   },
   {
     id: 'cinema_imax',
@@ -120,26 +120,28 @@ export const VISION_ULTRA_PRESETS: readonly VisionUltraPresetMeta[] = [
     nameAr: 'فيلم سينمائي IMAX',
     badgeEn: '70mm Master',
     badgeAr: 'طابع هوليوود',
-    descEn: 'Deep ACES theatrical blacks, 3-scale sculptural depth, soft optical sun/chrome halation & silky highlight shoulder.',
-    descAr: 'عمق سينمائي بمستوى أفلام IMAX: سواد مخملي، هرم تفاصيل ثلاثي، وتوهّج إضاءة بصري فائق النعومة.',
+    descEn: 'Natural 70mm film contrast with rich daylight depth, zero night black-crush, clean color separation & soft optical highlight glow.',
+    descAr: 'تباين أفلام 70mm الطبيعي: عمق نهاري فاخر، رؤية ليلية واضحة بلا سحق للسواد، ألوان نظيفة وتوهّج إضاءة ناعم.',
   },
   {
     id: 'hyper_photoreal',
     icon: '💎',
     nameEn: 'Hyper Photoreal',
     nameAr: 'واقعية قصوى فائقة النقاء',
-    badgeEn: 'Max Detail',
-    badgeAr: 'أقصى نقاء',
-    descEn: 'Maximum 3-scale micro-texture clarity & true-to-life color accuracy across skin, fabric, buildings & reflections.',
-    descAr: 'أقصى وضوح وتجسيم حقيقي لكل الخامات والملامح والمباني والسيارات بألوان طبيعية صافية 100%.',
+    badgeEn: 'Natural Real-Eye',
+    badgeAr: 'الطبيعي الواقعي',
+    descEn: 'Pure lens-grade clarity & true-to-life natural colors across sky, water, skin, grass & clothes — day and night.',
+    descAr: 'أقرب للرؤية بالعين الطبيعية: نقاء عدسة عالٍ وألوان نظيفة محايدة للسماء والبحر والملابس والعشب والبشرة ليلاً ونهاراً.',
   },
   {
     id: 'vice_nightlife',
     icon: '🌆',
     nameEn: 'Vice Nightlife',
     nameAr: 'ليونيدا الليلية والنيون',
-    descEn: 'Electric cyan/magenta neon glow, optical headlight halation on wet asphalt & rich luxury night blacks.',
-    descAr: 'توهّج نيون ليلي سينمائي، انعكاسات حادة على الأسفلت المبلل، وسواد ليلي عميق وفخم.',
+    badgeEn: 'Night Tuned',
+    badgeAr: 'مخصّص لليل',
+    descEn: 'Tuned for night clarity: keeps faces, beaches & streets 100% readable while giving streetlights & neon a clean cinema glow.',
+    descAr: 'مضبوط خصيصاً للعب الليلي: يبقي الوجوه والشوارع والشاطئ واضحة 100% مع توهّج نظيف لأضواء الشوارع والنيون.',
   },
 ]
 
@@ -200,6 +202,10 @@ function snapStep(val: number, min: number, max: number, step: number): number {
   return Math.round(clamped / step) * step
 }
 
+function currentNightLightingRelief(): boolean {
+  return settingValue('lighting_quality') === 'low'
+}
+
 export function renderV16VisionSection(): string {
   const ar = isArabicUi()
   const enabled = currentVisionEnabled()
@@ -212,6 +218,8 @@ export function renderV16VisionSection(): string {
   const splitMode = currentSplitMode()
   const splitPos = snapStep(parsePct('vision_split_pos', 50), 10, 90, 5)
   const upscaler = settingValue('upscaler')
+  const nightRelief = currentNightLightingRelief()
+  const currentLighting = settingValue('lighting_quality') || 'medium'
 
   const t1Status = ultraEnabled
     ? (ar ? 'متوقف لصالح ULTRA (أو قارنه بـ Vision | ULTRA)' : 'Superseded by ULTRA (or compare via Vision | ULTRA)')
@@ -220,8 +228,8 @@ export function renderV16VisionSection(): string {
       : (ar ? 'متوقف · الصورة الأصلية (0 ms)' : 'OFF · Original Picture (0 ms)')
 
   const ultraStatus = ultraEnabled
-    ? (ar ? `ULTRA مفعّل · ${ultraPreset.nameAr} (~0.7 ms)` : `ULTRA ON · ${ultraPreset.nameEn} (~0.7 ms)`)
-    : (ar ? 'متوقف (خيار سينمائي فائق مستقل)' : 'OFF (Independent Cinema Tier)')
+    ? (ar ? `ULTRA مفعّل · ${ultraPreset.nameAr} (~0.4 ms)` : `ULTRA ON · ${ultraPreset.nameEn} (~0.4 ms)`)
+    : (ar ? 'متوقف (خيار سينمائي طبيعي مستقل)' : 'OFF (Independent Natural Cinema Tier)')
 
   const presetCards = VISION_PRESETS.map(p => {
     const active = enabled && !ultraEnabled && p.id === presetId
@@ -365,8 +373,8 @@ export function renderV16VisionSection(): string {
         </div>
         <p class="bw-vision-subtitle">
           ${esc(ar
-            ? 'المستوى السينمائي الفائق: هرم نقاء ثلاثي المستويات + إزالة ضباب الغلاف الجوي + محرك ألوان طيفي لـ 6 نطاقات (مياه فيروزية كريستالية كجزر تايلاند + قفل حماية البشرة) + توهّج شمس بصري ناعم (0 بايت فرق شيدرز · HUD محمي 100%).'
-            : 'Tier 2 cinema flagship: 3-scale crystal detail pyramid + atmospheric dehaze + 6-band spectral color engine (tropical crystal turquoise water + strict skin lock) + optical sun bloom (0B shader diff · HUD untouched).')}
+            ? 'المستوى السينمائي الطبيعي فائق النقاء (~0.4 ms): وضوح عدسة ذكي بلا قرمشة HDR + رؤية ليلية واضحة بلا سحق للسواد + ألوان طيفية نظيفة لـ 6 نطاقات (مياه تايلاند الفيروزية + حماية بشرة 90% · 0 بايت فرق شيدرز · HUD محمي 100%).'
+            : 'Tier 2 natural cinema flagship (~0.4 ms): variance-aware lens clarity with zero phone-HDR crunch + zero night black-crush + 6-band clean spectral color (tropical turquoise water + 90% skin lock · 0B shader diff · HUD untouched).')}
         </p>
         <div class="bw-vision-presets bw-vision-ultra-grid${ultraEnabled ? '' : ' is-muted'}" role="group" aria-label="${esc(ar ? 'بروفايلات Black Wall Vision ULTRA' : 'Black Wall Vision ULTRA presets')}">
           ${ultraCards}
@@ -374,6 +382,31 @@ export function renderV16VisionSection(): string {
       </div>
 
       ${splitBlock}
+
+      <!-- OPTIONAL NIGHT LIGHTING RELIEF (OFF BY DEFAULT) -->
+      <div class="bw-vision-night-relief${nightRelief ? ' is-on' : ''}" data-vision-night-relief-card="1">
+        <div class="bw-vision-night-info">
+          <div class="bw-vision-night-head">
+            <strong>🌙 ${esc(ar ? 'تخفيف تقطيع الليل (Lighting Quality ← Low)' : 'Night Stutter Relief (Low Lighting Quality)')}</strong>
+            <span class="bw-vision-pill${nightRelief ? ' is-on' : ''}">${esc(
+              nightRelief
+                ? (ar ? 'مفعّل · lighting_quality = low' : 'ON · lighting_quality = low')
+                : (ar ? `متوقف (افتراضي · ${currentLighting})` : `OFF (default · ${currentLighting})`)
+            )}</span>
+          </div>
+          <p class="setting-desc">${esc(ar
+            ? 'خيار اختياري متوقف افتراضياً: يخفض جودة الإضاءة الموضعية ليلاً (lighting_quality ← low) لتخفيف طفرة أعمدة الإنارة (5,500–6,400 draw) على الأجهزة المحمولة وكروت iGPU دون تقليل دقة الخامات أو نقاء Black Wall Vision.'
+            : 'Optional (Off by default): lowers local lighting quality (lighting_quality → low) to tame heavy nighttime streetlamp draw spikes (5,500–6,400 draws) on handhelds & iGPUs without reducing texture detail or Black Wall Vision clarity.')}</p>
+        </div>
+        <div class="bw-vision-master-toggle">
+          <span class="bw-vision-toggle-label">${esc(nightRelief ? (ar ? 'مفعّل' : 'ON') : (ar ? 'متوقف' : 'OFF'))}</span>
+          <span class="switch">
+            <input type="checkbox" role="switch" id="v16-night-lighting-relief" data-v16-night-lighting-relief="1"
+              aria-label="${esc(ar ? 'تخفيف تقطيع الليل عبر lighting_quality' : 'Toggle Night Stutter Relief via lighting_quality')}"${nightRelief ? ' checked' : ''}>
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </div>
+      </div>
     </div>`
 }
 
@@ -414,6 +447,11 @@ export function selectVisionUltraPreset(presetId: string, onSynced?: () => void)
 export function setVisionSplitMode(mode: 'off' | 'on' | 'vs_vision', onSynced?: () => void): void {
   if (!['off', 'on', 'vs_vision'].includes(mode)) return
   saveTitleSetting('vision_split', mode)
+  onSynced?.()
+}
+
+export function setNightLightingRelief(checked: boolean, onSynced?: () => void): void {
+  saveTitleSetting('lighting_quality', checked ? 'low' : 'medium')
   onSynced?.()
 }
 

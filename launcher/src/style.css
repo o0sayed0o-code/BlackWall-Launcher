@@ -3442,3 +3442,39 @@ html[dir="rtl"] .bw-new-badge {
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
   color: var(--fg);
 }
+
+.bw-vision-night-relief {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 75%, var(--bg));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.bw-vision-night-relief.is-on {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.bw-vision-night-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bw-vision-night-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.bw-vision-night-head strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg);
+}

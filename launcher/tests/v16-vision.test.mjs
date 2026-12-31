@@ -25,10 +25,12 @@ test('Black Wall Vision & Vision ULTRA UI renders two independent ON/OFF switche
   const prevValues = state.values
   try {
     await setLanguage('en', null)
-    state.values = { upscaler: 'xess', vision_enabled: 'off', vision_ultra_enabled: 'off' }
+    state.values = { upscaler: 'xess', vision_enabled: 'off', vision_ultra_enabled: 'off', lighting_quality: 'medium' }
     const offHtml = renderV16VisionSection()
     assert.match(offHtml, /data-v16-vision-enabled="1"/)
     assert.match(offHtml, /data-v16-ultra-enabled="1"/)
+    assert.match(offHtml, /data-v16-night-lighting-relief="1"/)
+    assert.doesNotMatch(offHtml, /data-v16-night-lighting-relief="1"[^>]*checked/)
     assert.match(offHtml, /Paradise Crystal/)
     assert.match(offHtml, /Cinema IMAX/)
     assert.match(offHtml, /Hyper Photoreal/)
@@ -43,9 +45,11 @@ test('Black Wall Vision & Vision ULTRA UI renders two independent ON/OFF switche
       vision_ultra_preset: 'paradise_crystal',
       vision_split: 'vs_vision',
       vision_split_pos: '55%',
+      lighting_quality: 'low',
     }
     const ultraHtml = renderV16VisionSection()
     assert.match(ultraHtml, /data-v16-ultra-enabled="1"[^>]*checked/)
+    assert.match(ultraHtml, /data-v16-night-lighting-relief="1"[^>]*checked/)
     assert.match(ultraHtml, /ULTRA ON · Paradise Crystal/)
     assert.match(ultraHtml, /data-v16-split-mode="vs_vision"[^>]*aria-pressed="true"/)
     assert.match(ultraHtml, /data-v16-vision-slider="vision_split_pos"[^>]*value="55"/)
@@ -56,6 +60,7 @@ test('Black Wall Vision & Vision ULTRA UI renders two independent ON/OFF switche
     assert.match(arHtml, /جديد/)
     assert.match(arHtml, /جزر تايلاند الكريستالية/)
     assert.match(arHtml, /فيلم سينمائي IMAX/)
+    assert.match(arHtml, /تخفيف تقطيع الليل/)
     assert.match(arHtml, /Vision \| ULTRA/)
 
     assert.equal(VISION_PRESETS.length, 6)

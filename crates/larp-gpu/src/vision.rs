@@ -123,57 +123,60 @@ impl UltraPreset {
 
     pub fn strengths(self) -> UltraStrengths {
         match self {
+            // Natural cinema-grade recalibration: crystal turquoise island water,
+            // clean sky, natural fresh foliage (zero phone-HDR neon), 90% skin lock,
+            // and zero night black-crush.
             Self::ParadiseCrystal => UltraStrengths {
-                denoise: 0.14,
-                clarity_3scale: 0.64,
-                dehaze: 0.50,
-                contrast: 0.38,
-                vibrance: 0.50,
-                aqua_crystal: 0.88,
-                sky_azure: 0.48,
-                foliage_emerald: 0.50,
-                specular_bloom: 0.32,
-                golden_rim: 0.24,
-                warmth: 0.03,
+                denoise: 0.12,
+                clarity_3scale: 0.44,
+                dehaze: 0.32,
+                contrast: 0.24,
+                vibrance: 0.30,
+                aqua_crystal: 0.78,
+                sky_azure: 0.34,
+                foliage_emerald: 0.22,
+                specular_bloom: 0.18,
+                golden_rim: 0.12,
+                warmth: 0.01,
             },
             Self::CinemaImax => UltraStrengths {
-                denoise: 0.18,
-                clarity_3scale: 0.60,
-                dehaze: 0.44,
-                contrast: 0.58,
-                vibrance: 0.32,
-                aqua_crystal: 0.30,
-                sky_azure: 0.30,
-                foliage_emerald: 0.24,
-                specular_bloom: 0.42,
-                golden_rim: 0.24,
+                denoise: 0.15,
+                clarity_3scale: 0.40,
+                dehaze: 0.28,
+                contrast: 0.36,
+                vibrance: 0.22,
+                aqua_crystal: 0.22,
+                sky_azure: 0.22,
+                foliage_emerald: 0.14,
+                specular_bloom: 0.26,
+                golden_rim: 0.14,
                 warmth: -0.02,
             },
             Self::HyperPhotoreal => UltraStrengths {
-                denoise: 0.12,
-                clarity_3scale: 0.74,
-                dehaze: 0.54,
-                contrast: 0.46,
-                vibrance: 0.38,
-                aqua_crystal: 0.36,
-                sky_azure: 0.34,
-                foliage_emerald: 0.32,
-                specular_bloom: 0.18,
-                golden_rim: 0.12,
+                denoise: 0.10,
+                clarity_3scale: 0.48,
+                dehaze: 0.34,
+                contrast: 0.28,
+                vibrance: 0.24,
+                aqua_crystal: 0.24,
+                sky_azure: 0.22,
+                foliage_emerald: 0.16,
+                specular_bloom: 0.12,
+                golden_rim: 0.06,
                 warmth: 0.00,
             },
             Self::ViceNightlife => UltraStrengths {
-                denoise: 0.20,
-                clarity_3scale: 0.62,
-                dehaze: 0.36,
-                contrast: 0.54,
-                vibrance: 0.60,
-                aqua_crystal: 0.46,
-                sky_azure: 0.36,
-                foliage_emerald: 0.26,
-                specular_bloom: 0.54,
-                golden_rim: 0.28,
-                warmth: 0.02,
+                denoise: 0.16,
+                clarity_3scale: 0.40,
+                dehaze: 0.20,
+                contrast: 0.30,
+                vibrance: 0.38,
+                aqua_crystal: 0.34,
+                sky_azure: 0.24,
+                foliage_emerald: 0.14,
+                specular_bloom: 0.34,
+                golden_rim: 0.16,
+                warmth: 0.01,
             },
         }
     }
@@ -476,8 +479,8 @@ mod tests {
             panic!("ULTRA should activate cleanly even when Tier 1 is off");
         };
         assert_eq!(ultra_preset(), UltraPreset::ParadiseCrystal);
-        assert!(u.ultra.aqua_crystal > 0.80);
-        assert!(u.ultra.clarity_3scale > 0.60);
+        assert!(u.ultra.aqua_crystal >= 0.75);
+        assert!(u.ultra.clarity_3scale >= 0.40 && u.ultra.clarity_3scale <= 0.55);
         assert_eq!(u.split_mode, SplitMode::VisionVsUltra);
         assert!((u.split_pos - 0.55).abs() < 1e-5);
         assert!(status().contains("Paradise Crystal"));

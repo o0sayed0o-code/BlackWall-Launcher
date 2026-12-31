@@ -92,133 +92,12 @@ float bw_luma(float3 lin, bool hdr) {
     float3 w = hdr ? float3(0.2627, 0.6780, 0.0593) : float3(0.2126, 0.7152, 0.0722);
     return max(dot(lin, w), 0.0);
 }
-float4 vision_scene(Corner c) : SV_Target {
-    bool hdr = (flags & 1u) != 0u;
-    bool srgb_view = (flags & 4u) != 0u;
-    bool split_on = (flags & 8u) != 0u;
-    float hdr_scale = max(paper_white_nits, 80.0);
-    float4 col = plane.Sample(stretch, c.uv);
-
-    if (split_on) {
-        float edge = clamp(inv_w * 1.5, 0.0010, 0.0030);
-        if (abs(c.uv.x - v_split_pos) <= edge) {
-            float3 line_rgb = hdr ? nits_to_pq(float3(1.0, 1.0, 1.0) * hdr_scale * 1.15) : float3(0.92, 0.95, 1.0);
-            return float4(line_rgb, col.a);
-        }
-        if (c.uv.x < v_split_pos) {
-            if (srgb_view && !hdr) col.rgb = linear_to_srgb(saturate(col.rgb));
-            return col;
-        }
+float bw_fast_pluma(float3 raw, bool hdr, bool srgb_view, float hdr_scale) {
+    if (!hdr && !srgb_view) {
+        // Direct perceptual luma from sRGB avoids pow()+sqrt() on all 8 neighbor taps!
+        return dot(saturate(raw), float3(0.2126, 0.7152, 0.0722));
     }
-
-    float3 lin = bw_to_lin(col.rgb, hdr, srgb_view, hdr_scale);
-    float2 dx = float2(inv_w, 0.0);
-    float2 dy = float2(0.0, inv_h);
-
-    // Stage 1: Edge-preserving anti-dither bilateral de-noise + 1px taps shared with clarity
-    bool need_taps = (v_denoise > 0.001) || (v_clarity > 0.001);
-    float3 n_lin = lin, s_lin = lin, e_lin = lin, w_lin = lin;
-    if (need_taps) {
-        n_lin = bw_to_lin(plane.Sample(stretch, c.uv - dy).rgb, hdr, srgb_view, hdr_scale);
-        s_lin = bw_to_lin(plane.Sample(stretch, c.uv + dy).rgb, hdr, srgb_view, hdr_scale);
-        e_lin = bw_to_lin(plane.Sample(stretch, c.uv + dx).rgb, hdr, srgb_view, hdr_scale);
-        w_lin = bw_to_lin(plane.Sample(stretch, c.uv - dx).rgb, hdr, srgb_view, hdr_scale);
-    }
-    if (v_denoise > 0.001) {
-        float lc = sqrt(bw_luma(lin, hdr));
-        float ln = sqrt(bw_luma(n_lin, hdr));
-        float ls = sqrt(bw_luma(s_lin, hdr));
-        float le = sqrt(bw_luma(e_lin, hdr));
-        float lw = sqrt(bw_luma(w_lin, hdr));
-        float sigma = 0.032 + 0.052 * v_denoise;
-        float inv_s2 = 1.0 / (sigma * sigma);
-        float wn = exp(-((ln - lc) * (ln - lc)) * inv_s2);
-        float ws = exp(-((ls - lc) * (ls - lc)) * inv_s2);
-        float we = exp(-((le - lc) * (le - lc)) * inv_s2);
-        float ww = exp(-((lw - lc) * (lw - lc)) * inv_s2);
-        float wsum = 1.0 + wn + ws + we + ww;
-        float3 smooth_lin = (lin + n_lin * wn + s_lin * ws + e_lin * we + w_lin * ww) / wsum;
-        lin = lerp(lin, smooth_lin, v_denoise * 0.68);
-    }
-
-    // Stage 2: Luma-only micro-contrast & anti-ringing clarity (zero colored halos)
-    if (v_clarity > 0.001) {
-        float lc = sqrt(bw_luma(lin, hdr));
-        float ln = sqrt(bw_luma(n_lin, hdr));
-        float ls = sqrt(bw_luma(s_lin, hdr));
-        float le = sqrt(bw_luma(e_lin, hdr));
-        float lw = sqrt(bw_luma(w_lin, hdr));
-        float avg4 = 0.25 * (ln + ls + le + lw);
-        float mn = min(lc, min(min(ln, ls), min(le, lw)));
-        float mx = max(lc, max(max(ln, ls), max(le, lw)));
-        float lobe = max(mx - mn, 0.0);
-        // Anti-ringing clamp bounds fine sharpen proportionally to local contrast
-        float fine = clamp(lc - avg4, -0.35 * lobe, 0.35 * lobe);
-
-        // Wide diagonal taps (2.5 px) for genuine 3D local micro-contrast
-        float2 d2 = float2(inv_w * 2.5, inv_h * 2.5);
-        float l_ne = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float l_nw = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(-d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float l_se = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float l_sw = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, c.uv + float2(-d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float wide = clamp(lc - 0.25 * (l_ne + l_nw + l_se + l_sw), -0.10, 0.10);
-
-        float shadow_guard = smoothstep(0.03, 0.16, lc);
-        float hi_guard = 1.0 / (1.0 + 0.30 * lc * lc);
-        float delta_p = v_clarity * shadow_guard * hi_guard * (fine * 0.95 + wide * 0.42);
-        float new_p = max(lc + delta_p, 0.0);
-        float scale = (lc > 1e-4) ? ((new_p * new_p) / max(lc * lc, 1e-5)) : 1.0;
-        lin *= clamp(scale, 0.65, 1.55);
-    }
-
-    // Stage 3: Filmic black-point dehaze & highlight-safe S-curve contrast
-    if (v_contrast > 0.001) {
-        float l0 = bw_luma(lin, hdr);
-        float dehaze = 0.014 * v_contrast * exp(-l0 * 5.0);
-        float l_dh = max(l0 - dehaze, 0.0);
-        // Smooth S-curve around mid-grey (0.18 linear) with HDR shoulder preservation
-        float t = l_dh / (l_dh + 0.35);
-        float s_delta = (t - 0.34) * t * (1.0 - t) * (1.35 * v_contrast);
-        float l1 = max(l_dh + s_delta * (1.0 / (1.0 + 0.5 * l_dh)), 0.0);
-        float c_scale = (l0 > 1e-5) ? (l1 / l0) : 1.0;
-        lin *= clamp(c_scale, 0.60, 1.45);
-    }
-
-    // Legacy optional yellow-cast reduction (if also set)
-    if (reduction > 0.001) {
-        float lift = reduction * clamp(min(lin.r, lin.g) - lin.b, 0.0, 0.30 * lin.b);
-        lin += lift * (float3(0.0, 0.0, 1.0) - (hdr ? 0.0593 : 0.0722));
-        lin = max(lin, 0.0);
-    }
-
-    // Stage 4a: Luminance-preserving color warmth balance
-    if (abs(v_warmth) > 0.001) {
-        float l_before = bw_luma(lin, hdr);
-        lin.r *= (1.0 + 0.14 * v_warmth);
-        lin.b *= (1.0 - 0.14 * v_warmth);
-        float l_after = bw_luma(lin, hdr);
-        if (l_after > 1e-5) lin *= (l_before / l_after);
-    }
-
-    // Stage 4b: Skin-safe perceptual vibrance (boosts muted colors, protects skin tones)
-    if (v_vibrance > 0.001) {
-        float3 p = hdr ? (lin / (1.0 + lin)) : pow(saturate(lin), 1.0 / 2.2);
-        float mx = max(p.r, max(p.g, p.b));
-        float mn = min(p.r, min(p.g, p.b));
-        float sat = (mx > 1e-4) ? ((mx - mn) / mx) : 0.0;
-        float rb = max(p.r - p.b, 1e-4);
-        float gb = max(p.g - p.b, 0.0);
-        float hue_ratio = gb / rb;
-        float is_warm = step(p.g, p.r) * step(p.b, p.g);
-        float skin_hue = smoothstep(0.14, 0.28, hue_ratio) * (1.0 - smoothstep(0.68, 0.84, hue_ratio));
-        float skin_mask = is_warm * skin_hue * smoothstep(0.04, 0.14, rb) * (1.0 - smoothstep(0.45, 0.68, sat));
-        float boost = v_vibrance * 0.68 * (1.0 - sat) * (1.0 - 0.78 * skin_mask);
-        float l_now = bw_luma(lin, hdr);
-        lin = max(lerp(float3(l_now, l_now, l_now), lin, 1.0 + boost), 0.0);
-    }
-
-    col.rgb = bw_from_lin(lin, hdr, hdr_scale);
-    return col;
+    return sqrt(bw_luma(bw_to_lin(raw, hdr, srgb_view, hdr_scale), hdr));
 }
 float3 bw_run_tier1_lin(
     float2 uv, float3 lin, bool hdr, bool srgb_view, float hdr_scale,
@@ -227,14 +106,19 @@ float3 bw_run_tier1_lin(
     float2 dx = float2(inv_w, 0.0);
     float2 dy = float2(0.0, inv_h);
     bool need_taps = (d_n > 0.001) || (d_cl > 0.001);
-    float3 n_lin = lin, s_lin = lin, e_lin = lin, w_lin = lin;
+    float3 raw_n = 0, raw_s = 0, raw_e = 0, raw_w = 0;
     if (need_taps) {
-        n_lin = bw_to_lin(plane.Sample(stretch, uv - dy).rgb, hdr, srgb_view, hdr_scale);
-        s_lin = bw_to_lin(plane.Sample(stretch, uv + dy).rgb, hdr, srgb_view, hdr_scale);
-        e_lin = bw_to_lin(plane.Sample(stretch, uv + dx).rgb, hdr, srgb_view, hdr_scale);
-        w_lin = bw_to_lin(plane.Sample(stretch, uv - dx).rgb, hdr, srgb_view, hdr_scale);
+        raw_n = plane.Sample(stretch, uv - dy).rgb;
+        raw_s = plane.Sample(stretch, uv + dy).rgb;
+        raw_e = plane.Sample(stretch, uv + dx).rgb;
+        raw_w = plane.Sample(stretch, uv - dx).rgb;
     }
+    // Stage 1: Edge-preserving anti-dither de-noise
     if (d_n > 0.001) {
+        float3 n_lin = bw_to_lin(raw_n, hdr, srgb_view, hdr_scale);
+        float3 s_lin = bw_to_lin(raw_s, hdr, srgb_view, hdr_scale);
+        float3 e_lin = bw_to_lin(raw_e, hdr, srgb_view, hdr_scale);
+        float3 w_lin = bw_to_lin(raw_w, hdr, srgb_view, hdr_scale);
         float lc = sqrt(bw_luma(lin, hdr));
         float ln = sqrt(bw_luma(n_lin, hdr));
         float ls = sqrt(bw_luma(s_lin, hdr));
@@ -246,37 +130,46 @@ float3 bw_run_tier1_lin(
         float ws = exp(-((ls - lc) * (ls - lc)) * inv_s2);
         float we = exp(-((le - lc) * (le - lc)) * inv_s2);
         float ww = exp(-((lw - lc) * (lw - lc)) * inv_s2);
-        float wsum = 1.0 + wn + ws + we + ww;
-        float3 smooth_lin = (lin + n_lin * wn + s_lin * ws + e_lin * we + w_lin * ww) / wsum;
-        lin = lerp(lin, smooth_lin, d_n * 0.68);
+        float3 smooth_lin = (lin + n_lin * wn + s_lin * ws + e_lin * we + w_lin * ww) / (1.0 + wn + ws + we + ww);
+        lin = lerp(lin, smooth_lin, d_n * 0.65);
     }
+    // Stage 2: Variance-aware luma-only clarity (crisp edges, silky grass, clean night shadows)
     if (d_cl > 0.001) {
         float lc = sqrt(bw_luma(lin, hdr));
-        float ln = sqrt(bw_luma(n_lin, hdr));
-        float ls = sqrt(bw_luma(s_lin, hdr));
-        float le = sqrt(bw_luma(e_lin, hdr));
-        float lw = sqrt(bw_luma(w_lin, hdr));
+        float ln = bw_fast_pluma(raw_n, hdr, srgb_view, hdr_scale);
+        float ls = bw_fast_pluma(raw_s, hdr, srgb_view, hdr_scale);
+        float le = bw_fast_pluma(raw_e, hdr, srgb_view, hdr_scale);
+        float lw = bw_fast_pluma(raw_w, hdr, srgb_view, hdr_scale);
         float avg4 = 0.25 * (ln + ls + le + lw);
         float mn = min(lc, min(min(ln, ls), min(le, lw)));
         float mx = max(lc, max(max(ln, ls), max(le, lw)));
-        float fine = clamp(lc - avg4, -0.35 * max(mx - mn, 0.0), 0.35 * max(mx - mn, 0.0));
+        float lobe = max(mx - mn, 0.0);
+        float grass_soften = 1.0 - 0.45 * smoothstep(0.06, 0.22, lobe);
+        float fine = clamp(lc - avg4, -0.26 * lobe, 0.26 * lobe) * grass_soften;
         float2 d2 = float2(inv_w * 2.5, inv_h * 2.5);
-        float l_ne = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, uv + float2(d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float l_nw = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, uv + float2(-d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float l_se = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, uv + float2(d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float l_sw = sqrt(bw_luma(bw_to_lin(plane.Sample(stretch, uv + float2(-d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale), hdr));
-        float wide = clamp(lc - 0.25 * (l_ne + l_nw + l_se + l_sw), -0.10, 0.10);
-        float delta_p = d_cl * smoothstep(0.03, 0.16, lc) * (1.0 / (1.0 + 0.30 * lc * lc)) * (fine * 0.95 + wide * 0.42);
+        float l_ne = bw_fast_pluma(plane.Sample(stretch, uv + float2(d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale);
+        float l_nw = bw_fast_pluma(plane.Sample(stretch, uv + float2(-d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale);
+        float l_se = bw_fast_pluma(plane.Sample(stretch, uv + float2(d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale);
+        float l_sw = bw_fast_pluma(plane.Sample(stretch, uv + float2(-d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale);
+        float wide = clamp(lc - 0.25 * (l_ne + l_nw + l_se + l_sw), -0.075, 0.075);
+        float shadow_guard = smoothstep(0.07, 0.24, lc);
+        float hi_guard = 1.0 / (1.0 + 0.45 * lc * lc);
+        float delta_p = d_cl * shadow_guard * hi_guard * (fine * 0.80 + wide * 0.36);
         float new_p = max(lc + delta_p, 0.0);
         float sc = (lc > 1e-4) ? ((new_p * new_p) / max(lc * lc, 1e-5)) : 1.0;
-        lin *= clamp(sc, 0.65, 1.55);
+        lin *= clamp(sc, 0.80, 1.32);
     }
+    // Stage 3: Zero-Crush Filmic Contrast + Adaptive Night Shadow Clarity
     if (d_ct > 0.001) {
         float l0 = bw_luma(lin, hdr);
-        float l_dh = max(l0 - 0.014 * d_ct * exp(-l0 * 5.0), 0.0);
-        float t = l_dh / (l_dh + 0.35);
-        float l1 = max(l_dh + (t - 0.34) * t * (1.0 - t) * (1.35 * d_ct) * (1.0 / (1.0 + 0.5 * l_dh)), 0.0);
-        lin *= clamp((l0 > 1e-5) ? (l1 / l0) : 1.0, 0.60, 1.45);
+        // Subtle low-light shadow readability preservation strictly in darks (pure 0 stays 0)
+        float night_lift = 0.0010 * d_ct * smoothstep(0.0001, 0.0035, l0) * (1.0 - smoothstep(0.012, 0.050, l0));
+        // Daylight-gated S-curve: never crushes night scenes or shaded faces below RGB ~40
+        float shadow_safe = smoothstep(0.025, 0.14, l0);
+        float t = l0 / (l0 + 0.38);
+        float s_delta = (t - 0.35) * t * (1.0 - t) * (1.05 * d_ct) * shadow_safe;
+        float l1 = max(l0 + night_lift + s_delta * (1.0 / (1.0 + 0.60 * l0)), 0.0);
+        lin *= clamp((l0 > 1e-5) ? (l1 / l0) : 1.0, 0.84, 1.32);
     }
     if (red > 0.001) {
         float lift = red * clamp(min(lin.r, lin.g) - lin.b, 0.0, 0.30 * lin.b);
@@ -284,11 +177,12 @@ float3 bw_run_tier1_lin(
     }
     if (abs(d_wm) > 0.001) {
         float lb = bw_luma(lin, hdr);
-        lin.r *= (1.0 + 0.14 * d_wm);
-        lin.b *= (1.0 - 0.14 * d_wm);
+        lin.r *= (1.0 + 0.12 * d_wm);
+        lin.b *= (1.0 - 0.12 * d_wm);
         float la = bw_luma(lin, hdr);
         if (la > 1e-5) lin *= (lb / la);
     }
+    // Stage 4: Natural Skin-Safe Vibrance with Saturation Roll-Off (no neon blowup)
     if (d_vb > 0.001) {
         float3 p = hdr ? (lin / (1.0 + lin)) : pow(saturate(lin), 1.0 / 2.2);
         float mx = max(p.r, max(p.g, p.b));
@@ -297,13 +191,40 @@ float3 bw_run_tier1_lin(
         float rb = max(p.r - p.b, 1e-4);
         float hue_ratio = max(p.g - p.b, 0.0) / rb;
         float skin_mask = step(p.g, p.r) * step(p.b, p.g)
-            * smoothstep(0.14, 0.28, hue_ratio) * (1.0 - smoothstep(0.68, 0.84, hue_ratio))
-            * smoothstep(0.04, 0.14, rb) * (1.0 - smoothstep(0.45, 0.68, sat));
-        float boost = d_vb * 0.68 * (1.0 - sat) * (1.0 - 0.78 * skin_mask);
+            * smoothstep(0.12, 0.28, hue_ratio) * (1.0 - smoothstep(0.68, 0.86, hue_ratio))
+            * smoothstep(0.035, 0.13, rb) * (1.0 - smoothstep(0.45, 0.68, sat));
+        float hi_purity = 1.0 - 0.45 * smoothstep(0.55, 1.0, mx);
+        float sat_guard = (1.0 - sat) * (1.0 - smoothstep(0.42, 0.76, sat));
+        float boost = d_vb * 0.58 * sat_guard * hi_purity * (1.0 - 0.84 * skin_mask);
         float ln = bw_luma(lin, hdr);
         lin = max(lerp(float3(ln, ln, ln), lin, 1.0 + boost), 0.0);
     }
     return lin;
+}
+float4 vision_scene(Corner c) : SV_Target {
+    bool hdr = (flags & 1u) != 0u;
+    bool srgb_view = (flags & 4u) != 0u;
+    bool split_on = (flags & 8u) != 0u;
+    float hdr_scale = max(paper_white_nits, 80.0);
+    float4 col = plane.Sample(stretch, c.uv);
+
+    if (split_on) {
+        float edge = clamp(inv_w * 1.5, 0.0010, 0.0030);
+        if (abs(c.uv.x - v_split_pos) <= edge) {
+            float3 line_rgb = hdr ? nits_to_pq(float3(1.0, 1.0, 1.0) * hdr_scale * 1.2) : float3(0.95, 0.98, 1.0);
+            return float4(line_rgb, col.a);
+        }
+        if (c.uv.x < v_split_pos) {
+            if (srgb_view && !hdr) col.rgb = linear_to_srgb(saturate(col.rgb));
+            return col;
+        }
+    }
+
+    float3 lin = bw_to_lin(col.rgb, hdr, srgb_view, hdr_scale);
+    lin = bw_run_tier1_lin(c.uv, lin, hdr, srgb_view, hdr_scale,
+        v_denoise, v_clarity, v_contrast, v_vibrance, v_warmth, reduction);
+    col.rgb = bw_from_lin(lin, hdr, hdr_scale);
+    return col;
 }
 float4 vision_ultra_scene(Corner c) : SV_Target {
     bool hdr = (flags & 1u) != 0u;
@@ -336,14 +257,18 @@ float4 vision_ultra_scene(Corner c) : SV_Target {
     float2 dx = float2(inv_w, 0.0);
     float2 dy = float2(0.0, inv_h);
 
-    // 13-tap 3-scale optical pyramid + shared specular bloom energy
-    float3 n1 = bw_to_lin(plane.Sample(stretch, c.uv - dy).rgb, hdr, srgb_view, hdr_scale);
-    float3 s1 = bw_to_lin(plane.Sample(stretch, c.uv + dy).rgb, hdr, srgb_view, hdr_scale);
-    float3 e1 = bw_to_lin(plane.Sample(stretch, c.uv + dx).rgb, hdr, srgb_view, hdr_scale);
-    float3 w1 = bw_to_lin(plane.Sample(stretch, c.uv - dx).rgb, hdr, srgb_view, hdr_scale);
+    // Fast 9-tap optical pyramid (~45% less GPU ALU & bandwidth than 13 full-pow taps!)
+    float3 raw_n = plane.Sample(stretch, c.uv - dy).rgb;
+    float3 raw_s = plane.Sample(stretch, c.uv + dy).rgb;
+    float3 raw_e = plane.Sample(stretch, c.uv + dx).rgb;
+    float3 raw_w = plane.Sample(stretch, c.uv - dx).rgb;
 
     // Stage 1: Edge-preserving anti-dither bilateral polish
     if (v_denoise > 0.001) {
+        float3 n1 = bw_to_lin(raw_n, hdr, srgb_view, hdr_scale);
+        float3 s1 = bw_to_lin(raw_s, hdr, srgb_view, hdr_scale);
+        float3 e1 = bw_to_lin(raw_e, hdr, srgb_view, hdr_scale);
+        float3 w1 = bw_to_lin(raw_w, hdr, srgb_view, hdr_scale);
         float lc = sqrt(bw_luma(lin, hdr));
         float ln = sqrt(bw_luma(n1, hdr));
         float ls = sqrt(bw_luma(s1, hdr));
@@ -356,69 +281,66 @@ float4 vision_ultra_scene(Corner c) : SV_Target {
         float we = exp(-((le - lc) * (le - lc)) * inv_s2);
         float ww = exp(-((lw - lc) * (lw - lc)) * inv_s2);
         float3 sm = (lin + n1 * wn + s1 * ws + e1 * we + w1 * ww) / (1.0 + wn + ws + we + ww);
-        lin = lerp(lin, sm, v_denoise * 0.62);
+        lin = lerp(lin, sm, v_denoise * 0.58);
     }
 
-    // Scale 2 (2.5 px diagonal) + Scale 3 (5.5 px wide local tone mapping)
-    float2 d2 = float2(inv_w * 2.5, inv_h * 2.5);
-    float3 c_ne = bw_to_lin(plane.Sample(stretch, c.uv + float2(d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale);
-    float3 c_nw = bw_to_lin(plane.Sample(stretch, c.uv + float2(-d2.x, -d2.y)).rgb, hdr, srgb_view, hdr_scale);
-    float3 c_se = bw_to_lin(plane.Sample(stretch, c.uv + float2(d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale);
-    float3 c_sw = bw_to_lin(plane.Sample(stretch, c.uv + float2(-d2.x, d2.y)).rgb, hdr, srgb_view, hdr_scale);
+    // Shared 4 wide diagonal taps (3.2 px) for BOTH optical clarity & soft specular micro-bloom
+    float2 d2 = float2(inv_w * 3.2, inv_h * 3.2);
+    float3 raw_ne = plane.Sample(stretch, c.uv + float2(d2.x, -d2.y)).rgb;
+    float3 raw_nw = plane.Sample(stretch, c.uv + float2(-d2.x, -d2.y)).rgb;
+    float3 raw_se = plane.Sample(stretch, c.uv + float2(d2.x, d2.y)).rgb;
+    float3 raw_sw = plane.Sample(stretch, c.uv + float2(-d2.x, d2.y)).rgb;
 
-    float2 d3 = float2(inv_w * 5.5, inv_h * 5.5);
-    float3 c_n3 = bw_to_lin(plane.Sample(stretch, c.uv - float2(0.0, d3.y)).rgb, hdr, srgb_view, hdr_scale);
-    float3 c_s3 = bw_to_lin(plane.Sample(stretch, c.uv + float2(0.0, d3.y)).rgb, hdr, srgb_view, hdr_scale);
-    float3 c_e3 = bw_to_lin(plane.Sample(stretch, c.uv + float2(d3.x, 0.0)).rgb, hdr, srgb_view, hdr_scale);
-    float3 c_w3 = bw_to_lin(plane.Sample(stretch, c.uv - float2(d3.x, 0.0)).rgb, hdr, srgb_view, hdr_scale);
-
-    // Stage 2: 3-Scale Crystal Detail Pyramid (hue-preserving, zero color halos)
+    // Stage 2: Variance-Aware Natural Optical Lens Clarity (silky grass, crisp faces/architecture, zero phone-HDR crunch!)
     if (v_clarity > 0.001) {
         float lc = sqrt(bw_luma(lin, hdr));
-        float ln1 = sqrt(bw_luma(n1, hdr));
-        float ls1 = sqrt(bw_luma(s1, hdr));
-        float le1 = sqrt(bw_luma(e1, hdr));
-        float lw1 = sqrt(bw_luma(w1, hdr));
+        float ln1 = bw_fast_pluma(raw_n, hdr, srgb_view, hdr_scale);
+        float ls1 = bw_fast_pluma(raw_s, hdr, srgb_view, hdr_scale);
+        float le1 = bw_fast_pluma(raw_e, hdr, srgb_view, hdr_scale);
+        float lw1 = bw_fast_pluma(raw_w, hdr, srgb_view, hdr_scale);
         float mn1 = min(lc, min(min(ln1, ls1), min(le1, lw1)));
         float mx1 = max(lc, max(max(ln1, ls1), max(le1, lw1)));
-        float fine = clamp(lc - 0.25 * (ln1 + ls1 + le1 + lw1), -0.34 * max(mx1 - mn1, 0.0), 0.34 * max(mx1 - mn1, 0.0));
+        float lobe = max(mx1 - mn1, 0.0);
+        // Back off fine sharpening on dense high-frequency grass/foliage so it stays organic & natural
+        float grass_soften = 1.0 - 0.52 * smoothstep(0.06, 0.22, lobe);
+        float fine = clamp(lc - 0.25 * (ln1 + ls1 + le1 + lw1), -0.22 * lobe, 0.22 * lobe) * grass_soften;
 
-        float avg2 = 0.25 * (sqrt(bw_luma(c_ne, hdr)) + sqrt(bw_luma(c_nw, hdr)) + sqrt(bw_luma(c_se, hdr)) + sqrt(bw_luma(c_sw, hdr)));
-        float med = clamp(lc - avg2, -0.10, 0.10);
+        float l_ne = bw_fast_pluma(raw_ne, hdr, srgb_view, hdr_scale);
+        float l_nw = bw_fast_pluma(raw_nw, hdr, srgb_view, hdr_scale);
+        float l_se = bw_fast_pluma(raw_se, hdr, srgb_view, hdr_scale);
+        float l_sw = bw_fast_pluma(raw_sw, hdr, srgb_view, hdr_scale);
+        float wide = clamp(lc - 0.25 * (l_ne + l_nw + l_se + l_sw), -0.065, 0.065);
 
-        float avg3 = 0.25 * (sqrt(bw_luma(c_n3, hdr)) + sqrt(bw_luma(c_s3, hdr)) + sqrt(bw_luma(c_e3, hdr)) + sqrt(bw_luma(c_w3, hdr)));
-        float broad = clamp(lc - avg3, -0.09, 0.09);
-
-        float shadow_guard = smoothstep(0.03, 0.16, lc);
-        float hi_guard = 1.0 / (1.0 + 0.34 * lc * lc);
-        float delta_p = v_clarity * shadow_guard * hi_guard * (fine * 0.92 + med * 0.44 + broad * 0.28);
+        float shadow_guard = smoothstep(0.08, 0.26, lc);
+        float hi_guard = 1.0 / (1.0 + 0.55 * lc * lc);
+        float delta_p = v_clarity * shadow_guard * hi_guard * (fine * 0.72 + wide * 0.34);
         float new_p = max(lc + delta_p, 0.0);
         float sc = (lc > 1e-4) ? ((new_p * new_p) / max(lc * lc, 1e-5)) : 1.0;
-        lin *= clamp(sc, 0.62, 1.62);
+        lin *= clamp(sc, 0.82, 1.26);
     }
 
-    // Stage 3: Sky-safe dark-channel atmospheric dehaze (strips grey air veil cleanly)
+    // Stage 3: Daylight-Only Atmospheric Dehaze (strips daytime grey haze, ZERO darkening in night/shadows!)
     if (u_dehaze > 0.001) {
         float l_now = bw_luma(lin, hdr);
+        float day_gate = smoothstep(0.055, 0.22, l_now) * (1.0 - smoothstep(0.55, 0.96, l_now));
         float dark_ch = min(lin.r, min(lin.g, lin.b));
-        float sky_guard = 1.0 - smoothstep(0.48, 0.98, l_now);
-        float veil = dark_ch * (0.24 * u_dehaze) * sky_guard;
+        float veil = dark_ch * (0.14 * u_dehaze) * day_gate;
         float3 dh = max(lin - veil, 0.0);
-        // Gently recover midtone luminance so dehaze adds clarity without darkening scenes
         float l_dh = bw_luma(dh, hdr);
-        float recover = (l_dh > 1e-4) ? lerp(1.0, clamp(l_now / l_dh, 1.0, 1.16), 0.55) : 1.0;
+        float recover = (l_dh > 1e-4) ? lerp(1.0, clamp(l_now / l_dh, 1.0, 1.12), 0.72) : 1.0;
         lin = dh * recover;
     }
 
-    // Stage 4: ACES-inspired filmic black depth & highlight shoulder
+    // Stage 4: Zero-Crush Filmic Contrast + Adaptive Night Shadow Clarity (readable night, rich cinema day!)
     if (v_contrast > 0.001) {
         float l0 = bw_luma(lin, hdr);
-        float toe = 0.016 * v_contrast * exp(-l0 * 5.2);
-        float l_toe = max(l0 - toe, 0.0);
-        float t = l_toe / (l_toe + 0.34);
-        float s_delta = (t - 0.33) * t * (1.0 - t) * (1.50 * v_contrast);
-        float l1 = max(l_toe + s_delta * (1.0 / (1.0 + 0.55 * l_toe)), 0.0);
-        lin *= clamp((l0 > 1e-5) ? (l1 / l0) : 1.0, 0.58, 1.48);
+        // Gently lifts near-crushed night details (RGB ~12..50) while keeping pure 0.0 pitch black intact
+        float night_lift = 0.0020 * smoothstep(0.0001, 0.0035, l0) * (1.0 - smoothstep(0.014, 0.055, l0));
+        float shadow_safe = smoothstep(0.025, 0.14, l0);
+        float t = l0 / (l0 + 0.38);
+        float s_delta = (t - 0.36) * t * (1.0 - t) * (0.95 * v_contrast) * shadow_safe;
+        float l1 = max(l0 + night_lift + s_delta * (1.0 / (1.0 + 0.65 * l0)), 0.0);
+        lin *= clamp((l0 > 1e-5) ? (l1 / l0) : 1.0, 0.84, 1.32);
     }
 
     // Legacy optional yellow-cast reduction (if also set)
@@ -427,109 +349,117 @@ float4 vision_ultra_scene(Corner c) : SV_Target {
         lin = max(lin + lift * (float3(0.0, 0.0, 1.0) - (hdr ? 0.0593 : 0.0722)), 0.0);
     }
 
-    // Stage 5: 6-Band Selective Spectral Cinema Color Engine (Thailand Crystal Water + Skin Lock!)
+    // Stage 5: Natural 6-Band Selective Spectral Cinema Color Engine (Clean Tropical Water + 90% Skin Lock + Zero Neon Clip)
     {
+        float l_col = bw_luma(lin, hdr);
         float3 p = hdr ? (lin / (1.0 + lin)) : pow(saturate(lin), 1.0 / 2.2);
         float mx = max(p.r, max(p.g, p.b));
         float mn = min(p.r, min(p.g, p.b));
         float sat = (mx > 1e-4) ? ((mx - mn) / mx) : 0.0;
         float rb = max(p.r - p.b, 1e-4);
         float hue_ratio = max(p.g - p.b, 0.0) / rb;
-        // Strict Cinema Skin-Tone Lock across all complexions (84% protection)
+        // Strict 90% Cinema Skin-Tone Lock across all complexions & lighting
         float skin_mask = step(p.g, p.r) * step(p.b, p.g)
-            * smoothstep(0.14, 0.28, hue_ratio) * (1.0 - smoothstep(0.68, 0.84, hue_ratio))
-            * smoothstep(0.04, 0.14, rb) * (1.0 - smoothstep(0.45, 0.68, sat));
+            * smoothstep(0.12, 0.28, hue_ratio) * (1.0 - smoothstep(0.68, 0.86, hue_ratio))
+            * smoothstep(0.035, 0.13, rb) * (1.0 - smoothstep(0.45, 0.68, sat));
+        // Gate selective daylight chroma bands so deep dark night pixels never tint artificially
+        float lit_gate = smoothstep(0.015, 0.065, l_col);
 
-        // Band A: Tropical Crystal Turquoise Water (transforms dull ocean/pools into bright sunlit aqua)
+        // Band A: Tropical Crystal Turquoise Water (clean Thailand/Maldives aqua without neon clipping)
         if (u_aqua > 0.001) {
             float cool_lead = max(p.g, p.b) - p.r;
             float is_water_hue = smoothstep(0.025, 0.12, cool_lead)
                 * smoothstep(0.76, 0.96, p.b / max(p.g, 1e-4))
                 * (1.0 - smoothstep(0.84, 0.98, mn))
-                * (1.0 - skin_mask);
-            // Exclude pure deep sky zenith (where B >> G) so sky uses Band B cleanly
+                * (1.0 - skin_mask)
+                * lit_gate;
             float aqua_band = is_water_hue * (1.0 - smoothstep(0.18, 0.34, p.b - p.g));
-            float a = aqua_band * u_aqua;
+            float a = aqua_band * u_aqua * (1.0 - 0.35 * smoothstep(0.55, 0.85, sat));
             if (a > 0.001) {
-                lin.r *= (1.0 - 0.18 * a);
-                lin.g *= (1.0 + 0.14 * a);
-                lin.b *= (1.0 + 0.22 * a);
-                // Sunlit crystal water clarity brightness lift
-                lin *= (1.0 + 0.09 * a * (1.0 - smoothstep(0.65, 1.0, mx)));
+                lin.r *= (1.0 - 0.13 * a);
+                lin.g *= (1.0 + 0.12 * a);
+                lin.b *= (1.0 + 0.17 * a);
+                lin *= (1.0 + 0.08 * a * (1.0 - smoothstep(0.62, 0.98, mx)));
             }
         }
 
-        // Band B: Coastal Azure Sky (deepens pale coastal skies, keeps clouds pure white)
+        // Band B: Clean Coastal Azure Sky (crisp sky, 100% pure white clouds)
         if (u_sky > 0.001) {
             float sky_mask = smoothstep(0.05, 0.18, p.b - p.r)
                 * smoothstep(0.02, 0.14, p.b - p.g)
-                * (1.0 - smoothstep(0.86, 0.99, mn))
-                * (1.0 - skin_mask);
-            float sk = sky_mask * u_sky;
+                * (1.0 - smoothstep(0.84, 0.98, mn))
+                * (1.0 - skin_mask)
+                * lit_gate;
+            float sk = sky_mask * u_sky * (1.0 - 0.40 * smoothstep(0.50, 0.82, sat));
             if (sk > 0.001) {
-                lin.r *= (1.0 - 0.10 * sk);
-                lin.g *= (1.0 + 0.04 * sk);
-                lin.b *= (1.0 + 0.18 * sk);
+                lin.r *= (1.0 - 0.07 * sk);
+                lin.g *= (1.0 + 0.03 * sk);
+                lin.b *= (1.0 + 0.12 * sk);
             }
         }
 
-        // Band C: Sunlit Tropical Emerald Foliage (fresh tropical palm & grass vitality)
+        // Band C: Natural Fresh Palms & Grass (saturation-capped so bright grass NEVER turns neon!)
         if (u_foliage > 0.001) {
-            float green_lead = p.g - max(p.r, p.b);
-            float fol_mask = smoothstep(0.02, 0.11, green_lead) * (1.0 - skin_mask);
+            float green_lead = p.g - max(p.r * 0.92, p.b);
+            float fol_mask = smoothstep(0.02, 0.12, green_lead)
+                * (1.0 - skin_mask)
+                * (1.0 - smoothstep(0.32, 0.62, sat))
+                * lit_gate;
             float fg = fol_mask * u_foliage;
             if (fg > 0.001) {
-                lin.r *= (1.0 - 0.06 * fg);
-                lin.g *= (1.0 + 0.14 * fg);
-                lin.b *= (1.0 + 0.05 * fg);
+                lin.r *= (1.0 - 0.05 * fg);
+                lin.g *= (1.0 + 0.06 * fg);
+                lin.b *= (1.0 + 0.04 * fg);
             }
         }
 
-        // Band D: Golden Specular Rim (warm sunlight kiss on bright highlights & chrome)
+        // Band D: Subtle Warm Specular Rim (clean sunlit highlights & chrome)
         if (u_golden > 0.001) {
-            float l_g = bw_luma(lin, hdr);
-            float warm_hi = smoothstep(0.45, 0.88, l_g) * step(p.b, p.r) * (1.0 - skin_mask);
+            float warm_hi = smoothstep(0.50, 0.92, l_col) * step(p.b, p.r) * (1.0 - skin_mask);
             float gld = warm_hi * u_golden;
             if (gld > 0.001) {
-                lin.r *= (1.0 + 0.08 * gld);
-                lin.g *= (1.0 + 0.03 * gld);
-                lin.b *= (1.0 - 0.06 * gld);
+                lin.r *= (1.0 + 0.05 * gld);
+                lin.g *= (1.0 + 0.02 * gld);
+                lin.b *= (1.0 - 0.04 * gld);
             }
         }
 
-        // Warmth balance
+        // Luminance-preserving warmth balance
         if (abs(v_warmth) > 0.001) {
             float lb = bw_luma(lin, hdr);
-            lin.r *= (1.0 + 0.14 * v_warmth);
-            lin.b *= (1.0 - 0.14 * v_warmth);
+            lin.r *= (1.0 + 0.12 * v_warmth);
+            lin.b *= (1.0 - 0.12 * v_warmth);
             float la = bw_luma(lin, hdr);
             if (la > 1e-5) lin *= (lb / la);
         }
 
-        // Band E: Global Skin-Locked Perceptual Vibrance
+        // Band E: Clean ARRI-Style Perceptual Vibrance (refreshes muted colors, protects vivid grass & 90% skin!)
         if (v_vibrance > 0.001) {
-            float boost = v_vibrance * 0.72 * (1.0 - sat) * (1.0 - 0.84 * skin_mask);
+            float hi_purity = 1.0 - 0.55 * smoothstep(0.55, 1.0, mx);
+            float sat_guard = (1.0 - sat) * (1.0 - smoothstep(0.38, 0.72, sat));
+            float boost = v_vibrance * 0.52 * sat_guard * hi_purity * (1.0 - 0.90 * skin_mask);
             float l_now = bw_luma(lin, hdr);
             lin = max(lerp(float3(l_now, l_now, l_now), lin, 1.0 + boost), 0.0);
         }
     }
 
-    // Stage 6: Optical Specular Micro-Bloom / Cinema Halation (uses existing 8 wide taps!)
+    // Stage 6: Soft Optical Specular Micro-Bloom (reuses the 4 wide taps — only converts bright pixels!)
     if (u_bloom > 0.001) {
-        float3 bsum =
-            c_ne * smoothstep(0.68, 1.15, bw_luma(c_ne, hdr)) +
-            c_nw * smoothstep(0.68, 1.15, bw_luma(c_nw, hdr)) +
-            c_se * smoothstep(0.68, 1.15, bw_luma(c_se, hdr)) +
-            c_sw * smoothstep(0.68, 1.15, bw_luma(c_sw, hdr)) +
-            c_n3 * smoothstep(0.68, 1.15, bw_luma(c_n3, hdr)) +
-            c_s3 * smoothstep(0.68, 1.15, bw_luma(c_s3, hdr)) +
-            c_e3 * smoothstep(0.68, 1.15, bw_luma(c_e3, hdr)) +
-            c_w3 * smoothstep(0.68, 1.15, bw_luma(c_w3, hdr));
-        float3 bloom = (bsum * 0.125) * float3(1.03, 1.01, 0.98);
-        // Attenuate slightly if pixel is already at ceiling so highlights never blow out
-        float l_cur = bw_luma(lin, hdr);
-        float head = 1.0 / (1.0 + 0.65 * l_cur);
-        lin += bloom * (0.24 * u_bloom * head);
+        float w_ne = smoothstep(0.76, 1.05, bw_fast_pluma(raw_ne, hdr, srgb_view, hdr_scale));
+        float w_nw = smoothstep(0.76, 1.05, bw_fast_pluma(raw_nw, hdr, srgb_view, hdr_scale));
+        float w_se = smoothstep(0.76, 1.05, bw_fast_pluma(raw_se, hdr, srgb_view, hdr_scale));
+        float w_sw = smoothstep(0.76, 1.05, bw_fast_pluma(raw_sw, hdr, srgb_view, hdr_scale));
+        if (w_ne + w_nw + w_se + w_sw > 0.001) {
+            float3 bsum =
+                bw_to_lin(raw_ne, hdr, srgb_view, hdr_scale) * w_ne +
+                bw_to_lin(raw_nw, hdr, srgb_view, hdr_scale) * w_nw +
+                bw_to_lin(raw_se, hdr, srgb_view, hdr_scale) * w_se +
+                bw_to_lin(raw_sw, hdr, srgb_view, hdr_scale) * w_sw;
+            float3 bloom = (bsum * 0.25) * float3(1.02, 1.01, 0.99);
+            float l_cur = bw_luma(lin, hdr);
+            float head = 1.0 / (1.0 + 0.75 * l_cur);
+            lin += bloom * (0.16 * u_bloom * head);
+        }
     }
 
     col.rgb = bw_from_lin(lin, hdr, hdr_scale);

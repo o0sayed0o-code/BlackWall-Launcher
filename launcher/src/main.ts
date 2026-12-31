@@ -125,6 +125,7 @@ import {
   type VisionSettingKey,
   selectVisionPreset,
   selectVisionUltraPreset,
+  setNightLightingRelief,
   setVisionEnabled,
   setVisionSlider,
   setVisionSplitMode,
@@ -369,6 +370,10 @@ function wireEvents(): void {
       })
     } else if (target.dataset.v16UltraEnabled && target instanceof HTMLInputElement) {
       setVisionUltraEnabled(target.checked, () => {
+        if (state.tab === 'Settings') drawSettingsTabContent()
+      })
+    } else if (target.dataset.v16NightLightingRelief && target instanceof HTMLInputElement) {
+      setNightLightingRelief(target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
       })
     } else if (target.dataset.v16VisionSlider && target instanceof HTMLInputElement) {
