@@ -1,11 +1,12 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    Black Wall Launcher — Interactive Flagship Website Logic
    ========================================================================== */
 
 (() => {
   let lang = 'en';
-  let activeScenario = 'favorite-anchor';
-  let activeArch = 'shaders';
+  let activeScenario = 'thermal-night';
+  let activeArch = 'vision';
+  let activeVisionScene = 'day';
   let mods = [];
   let activeCategory = 'all';
   let onlyAuto = false;
@@ -46,6 +47,24 @@
   };
 
   const AI_SCENARIOS = {
+    'thermal-night': {
+      tag_en: 'NEW in v1.6.0 · Thermal Drift & Night Stutter Relief', tag_ar: 'جديد في v1.6.0 · كاشف الحرارة وتخفيف تقطيع الليل',
+      title_en: 'Thermal Drift Suppression + 1-Click Night Relief', title_ar: 'رصد التهدئة الحرارية + توصية تخفيف الليل بضغطة زر',
+      metrics: [
+        { k: 'Session Drift', v: '17.5 → 14.5 FPS (Same Draws)', cls: 'warn' },
+        { k: 'Night Streetlamps', v: '5,420 draws · P99 124 ms', cls: 'warn' },
+        { k: 'Engine Verdict', v: 'No Quality Cut · Night Relief Ready', cls: 'ok' }
+      ],
+      diffs: [
+        { key: 'thermal_drift', label_en: 'Draw-Normalized Thermal Check', label_ar: 'كاشف التهدئة الحرارية بالرسم', from: 'False Downgrade', to: 'Quality Protected · Fan / Slow-Charge Tip' },
+        { key: 'lighting_quality', label_en: '🌙 Night Stutter Relief', label_ar: '🌙 تخفيف تقطيع الليل', from: 'Medium (Heavy Lamps)', to: 'Low (+15% 1% Low · −15.9 ms P99)' },
+        { key: 'vision_ultra_enabled', label_en: '✦✦ Black Wall Vision ULTRA v2', label_ar: '✦✦ Black Wall Vision ULTRA v2', from: 'Unchanged', to: 'Active (~0.4 ms · 0% Night Crush)' }
+      ],
+      note_en: 'During long 30+ minute handheld sessions, Observer separates gradual thermal soak (same draw calls, lower FPS) from real GPU overload so it never blindly downgrades your sharpness or textures. When nighttime streetlamps spike above 4,800 draws, it recommends 🌙 Night Stutter Relief (lighting_quality → low) first.',
+      note_ar: 'أثناء جلسات اللعب الطويلة (+30 دقيقة) على الأجهزة المحمولة، يفصل المراقب التهدئة الحرارية الطبيعية (نفس الـ draws مع هبوط تدريجي في FPS) عن اختناق الكرت الحقيقي فلا يخفض جودتك خطأً، وعند ارتفاع إضاءات الليل فوق 4,800 draw يقترح 🌙 تخفيف تقطيع الليل أولاً مع الحفاظ على الخامات وVision ULTRA.',
+      guards_en: ['✓ Zero Blind Downgrades', '✓ 0 B Shader Diff', '✓ Preserves ★ Favorite', '✓ 100% Offline'],
+      guards_ar: ['✓ منع التخفيض الأعمى للجودة', '✓ 0 بايت فرق في الشيدرز', '✓ يحمي التعديل المفضّل ★', '✓ أوفلاين 100%']
+    },
     'favorite-anchor': {
       tag_en: 'NEW in v1.5.0 · ★ Favorite Baseline & Trial Mode', tag_ar: 'جديد في v1.5.0 · التعديل المفضّل ★ ووضع التجربة',
       title_en: '★ Favorite Anchor + Inline Comparison (Zero Nagging)', title_ar: 'تثبيت التعديل المفضّل ★ + مقارنة فورية بدون إزعاج',
@@ -139,6 +158,23 @@
   };
 
   const ARCH_PANELS = {
+    vision: [
+      {
+        h_en: 'Native D3D12 Pre-UI Optical Pipeline', h_ar: 'محرك بصري أصلي بـ Direct3D 12 قبل الواجهة',
+        p_en: 'Runs inside the native D3D12 post-present chain strictly before HUD/UI composition and Frame Generation—so menus, radar, and subtitles stay 100% crisp with 0 bytes changed in game shaders.',
+        p_ar: 'يعمل مباشرة داخل مسار D3D12 الأصلي قبل رسم الواجهة والـ HUD وقبل Frame Generation — فتبقى القوائم والخطوط والخريطة نقية 100% مع 0 بايت فرق في شيدرز اللعبة.'
+      },
+      {
+        h_en: 'Vision v2 + ULTRA v2 (Fast 9-Tap Pyramid)', h_ar: 'Vision v2 + ULTRA v2 (هرم بصري سريع 9-Tap)',
+        p_en: 'Two independent ON/OFF tiers (both OFF by default). ULTRA v2 combines variance-aware lens clarity, daylight-only dehaze, zero night black-crush, 90% skin lock, and 6-band spectral color at ~0.4 ms.',
+        p_ar: 'مستويان مستقلان (كلاهما مطفأ افتراضياً). يجمع ULTRA v2 بين نقاوة عدسة تحمي العشب من التخشين، وإزالة ضباب النهار فقط، وصفر سحق للظلام ليلاً، وحماية 90% للون البشرة بتكلفة ~0.4 ملّي ثانية فقط.'
+      },
+      {
+        h_en: 'Live F10 Split-Screen & Night Relief', h_ar: 'شاشة مقارنة حية F10 وتخفيف تقطيع الليل',
+        p_en: 'Compare Original | Active or Vision | ULTRA live in-game via F10 with full SDR BT.709 & HDR10 BT.2020 PQ support, plus a 1-click 🌙 Night Stutter Relief switch (+15% 1% Low, −15.9 ms P99).',
+        p_ar: 'قارن مباشرة داخل اللعبة عبر F10 بين الأصل والمحرك النشط أو بين Vision وULTRA بدعم SDR وHDR10 PQ كامل، مع مفتاح 🌙 تخفيف تقطيع الليل بضغطة واحدة.'
+      }
+    ],
     shaders: [
       {
         h_en: 'Smart BLAKE3 Skip & Quick Launch (Drawn)', h_ar: 'تخطّي BLAKE3 الذكي والإقلاع السريع (Drawn)',
@@ -258,10 +294,75 @@
         ? 'ابحث بين 49 موداً بالعربية أو الإنجليزية (مثل: VISE, Kerosene, PandaMart)...'
         : 'Search 49 mods in English or Arabic (e.g., VISE, Kerosene, PandaMart)...';
     }
+    renderVisionScene();
     renderPreset(document.querySelector('.skew-btn.active')?.dataset.preset || 'performance');
     renderAiScenario();
     renderArchPanel();
     renderCatalog();
+  }
+
+  /* 0. Interactive Black Wall Vision ULTRA Before | After Slider */
+  const VISION_SCENES = {
+    day: {
+      before: 'vision-day-before.jpg',
+      after: 'vision-day-ultra.jpg',
+      caption_en: 'Daylight Tropical Water & Natural Foliage — Drag the divider to compare Original vs. ✦✦ Vision ULTRA v2 (Paradise Crystal · ~0.4 ms · 0 B shader diff).',
+      caption_ar: 'المياه الاستوائية والطبيعة نهاراً — اسحب الخط للمقارنة الحية بين الأصل و✦✦ Vision ULTRA v2 (Paradise Crystal · تكلفة ~0.4 ms · 0 بايت فرق شيدرز).'
+    },
+    night: {
+      before: 'vision-night-before.jpg',
+      after: 'vision-night-ultra.jpg',
+      caption_en: 'Nighttime Streets & Neon Reflections — Zero black-crush shadows, preserved skin tones, and +15% smoother 1% Low with 🌙 Night Stutter Relief.',
+      caption_ar: 'شوارع الليل وانعكاسات النيون — صفر سحق للظلام، ألوان بشرة طبيعية محفوظة 90%، وثبات أعلى بـ +15% مع 🌙 تخفيف تقطيع الليل.'
+    }
+  };
+
+  function setVisionSplit(pct) {
+    const clamped = Math.max(0, Math.min(100, Number(pct)));
+    const stage = document.getElementById('vision-stage');
+    const range = document.getElementById('vision-range');
+    if (stage) stage.style.setProperty('--pos', `${clamped}%`);
+    if (range) range.value = String(Math.round(clamped));
+  }
+
+  function renderVisionScene() {
+    const s = VISION_SCENES[activeVisionScene] || VISION_SCENES.day;
+    const beforeImg = document.getElementById('vision-before-img');
+    const afterImg = document.getElementById('vision-after-img');
+    const cap = document.getElementById('vision-caption');
+    if (beforeImg) beforeImg.src = s.before;
+    if (afterImg) afterImg.src = s.after;
+    if (cap) cap.textContent = lang === 'ar' ? s.caption_ar : s.caption_en;
+    document.querySelectorAll('.vision-tab').forEach(btn => {
+      btn.setAttribute('aria-selected', String(btn.dataset.scene === activeVisionScene));
+    });
+  }
+
+  document.querySelectorAll('.vision-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeVisionScene = btn.dataset.scene;
+      renderVisionScene();
+    });
+  });
+
+  const visionRange = document.getElementById('vision-range');
+  if (visionRange) {
+    visionRange.addEventListener('input', e => setVisionSplit(e.target.value));
+  }
+  document.querySelectorAll('.vision-mini-btn[data-pos]').forEach(btn => {
+    btn.addEventListener('click', () => setVisionSplit(btn.dataset.pos));
+  });
+  const peekBtn = document.getElementById('vision-peek-orig');
+  if (peekBtn) {
+    let savedPos = 50;
+    const startPeek = () => {
+      savedPos = Number(document.getElementById('vision-range')?.value || 50);
+      setVisionSplit(100);
+    };
+    const endPeek = () => setVisionSplit(savedPos);
+    peekBtn.addEventListener('pointerdown', startPeek);
+    peekBtn.addEventListener('pointerup', endPeek);
+    peekBtn.addEventListener('pointerleave', endPeek);
   }
 
   /* 1. Theme switcher */
