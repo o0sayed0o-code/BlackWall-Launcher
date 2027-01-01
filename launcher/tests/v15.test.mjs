@@ -43,17 +43,17 @@ const { renderTrialComparisonBanner } = await import('../src/assistant/recommend
 const { aiStore } = await import('../src/assistant/store.ts')
 const { aiStr } = await import('../src/assistant/copy.ts')
 
-test('What’s New modal gates once per v1.5.0 update and stays hidden during first run or once dismissed', () => {
+test('What’s New modal gates once per v1.6.0 update and stays hidden during first run or once dismissed', () => {
   state.firstRunPending = false
-  state.config = { seenReleaseNotesVersion: '' }
-  assert.equal(WHATS_NEW_VERSION, '1.5.0')
+  state.config = { seenReleaseNotesVersion: '1.5.0' }
+  assert.equal(WHATS_NEW_VERSION, '1.6.0')
   assert.equal(shouldShowWhatsNew(), true)
 
   state.firstRunPending = true
   assert.equal(shouldShowWhatsNew(), false)
 
   state.firstRunPending = false
-  state.config.seenReleaseNotesVersion = '1.5.0'
+  state.config.seenReleaseNotesVersion = '1.6.0'
   assert.equal(shouldShowWhatsNew(), false)
 })
 

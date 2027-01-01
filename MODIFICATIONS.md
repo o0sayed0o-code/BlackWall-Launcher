@@ -2,6 +2,25 @@
 
 Pursuant to Section 5(a) of the GNU General Public License v3.0, this document summarizes the prominent changes made in **Black Wall** relative to upstream `v0.9.2` (`upstream-v0.9.2`, previously `upstream-v0.7.6`):
 
+## v1.6.0 (2027-01-01)
+
+1. **Exclusive Native Pre-UI Direct3D 12 Optical Clarity Engine (`crates/larp-gpu/src/{vision.rs, planes.rs, color_filter.rs, planes/tests.rs}`)**
+   - Built **Black Wall Vision v2** (`< 0.35 ms`, 6 presets) and **Black Wall Vision ULTRA v2** (`~0.4 ms` fast 9-tap optical pyramid, 4 cinema presets: `Paradise Crystal`, `Cinema IMAX`, `Hyper Photoreal`, `Vice Nightlife`) running natively pre-UI and pre-FrameGen in SDR BT.709 and HDR10 BT.2020 PQ with **0 bytes diff** in game shaders/pipelines (`SHADER_PACK_SHA256` unchanged), zero night black-crush, variance-aware foliage softening, 90% cinema skin-tone lock, and 3-mode live Split-Screen (`Off` / `Original | Active` / `Vision | ULTRA`) verified on D3D12 WARP GPU.
+
+2. **Launcher UI, In-Game `F10` Menu, 14-Locale Parity & Night Stutter Relief (`crates/larp-game/src/settings.rs`, `crates/larp-hle/src/settings/**`, `launcher/src/{v16-vision.ts, actionbar.ts, whats-new.ts, main.ts, style.css, locales/*.ts}`)**
+   - Wired two independent ON/OFF switches, all 10 Vision presets, 3-mode live Split-Screen, opt-in `Night Stutter Relief` (`lighting_quality → low`, OFF by default), clickable actionbar Vision status pill, and one-time bilingual `v1.6.0` What's New modal across all 14 languages (including Arabic RTL) while keeping Vision keys outside `in_profiles()` for safe version rollback.
+
+3. **Offline AI Assistant Thermal Drift & Night Draw-Spike Intelligence (`launcher/src-tauri/src/assistant/{contracts,kb,validator,observer,engine,llm}.rs`)**
+   - Added draw-normalized `thermal_drift` detection (STAPM heat-soak advisory without blind quality downgrades), `night_draw_spike` detection proposing `lighting_quality → low` ahead of texture/draw downgrades, and full Qwen3 + KB sync with zero build warnings.
+
+## v1.5.0 (2026-12-31)
+
+1. **5+1 Shader Pipeline Acceleration & Safe Opt-In Background App Cleaner (`apps/larp/src/translate/{discovery,prepare}.rs`, `launcher/src-tauri/src/{background_cleaner.rs, process/prewarm.rs, platform/windows/checks.rs}`, `launcher/src/{v15-boost.ts, whats-new.ts}`)**
+   - Added BLAKE3 incremental archive scan index (`scan-index-v1.bin`), balanced default prepare mode, Drawn quick-launch preload (`LARP_PRELOAD_NO_DEPTH=drawn`), silent background pre-warm, opt-in Windows Defender cache folder exclusion, pre-launch launcher/WebView2 RAM trim, and hybrid confirm/auto Background App Cleaner with immutable system/driver/OneDrive protection and user-closed-only respawn guard — achieving `2.4×` faster boot and `74×` faster `render phases` holds with `0 bytes` shader/pipeline diff.
+
+2. **Classic Engine Upgrades, ★ Favorite AI Anchor & In-Launcher Mod Hotkey Editor (`crates/larp-gpu/src/{dlss,rr,nvprofile,drivercache}.rs`, `launcher/src-tauri/src/{pcsetup.rs, mods/hotkeys.rs, assistant/*.rs}`, `launcher/src/{mods-hotkeys.ts, assistant/*.ts}`)**
+   - Suppressed Series S `-1.5` mip bias under external upscalers, upgraded NVIDIA Ray Reconstruction (`>= 32` jitter phases, Model E default from Balanced+, profile-aware DXCache), added UMA/Favorite-aware VRAM health check, ★ Favorite AI anchor with inline comparison and Undo/Restore/Dismiss learning, auto-refreshing Mods UI, and visual keyboard/gamepad hotkey editor with conflict detection.
+
 ## v1.4.2 (2026-12-29)
 
 1. **Official GitHub Repository Binding & Showcase Documentation (`brand.rs`, `brand.ts`, `diagnostics.rs`, `README.md`, `SECURITY.md`, `docs/RELEASE_NOTES_v1.4.2.md`)**

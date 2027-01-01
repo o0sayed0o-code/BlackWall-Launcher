@@ -164,21 +164,31 @@ function wireEvents(): void {
         triggerExplainForKey(button.dataset.aiExplain, button)
         return
       }
+      if (button.dataset.v16JumpVision) {
+        selectSettingsSection('graphics', selectTab)
+        requestAnimationFrame(() => {
+          document.querySelector('[data-vision-card="1"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        })
+        return
+      }
       if (button.dataset.v16VisionPreset) {
         selectVisionPreset(button.dataset.v16VisionPreset, () => {
           if (state.tab === 'Settings') drawSettingsTabContent()
+          updateTopbarLiveChip()
         })
         return
       }
       if (button.dataset.v16UltraPreset) {
         selectVisionUltraPreset(button.dataset.v16UltraPreset, () => {
           if (state.tab === 'Settings') drawSettingsTabContent()
+          updateTopbarLiveChip()
         })
         return
       }
       if (button.dataset.v16SplitMode) {
         setVisionSplitMode(button.dataset.v16SplitMode as 'off' | 'on' | 'vs_vision', () => {
           if (state.tab === 'Settings') drawSettingsTabContent()
+          updateTopbarLiveChip()
         })
         return
       }
@@ -367,14 +377,17 @@ function wireEvents(): void {
     } else if (target.dataset.v16VisionEnabled && target instanceof HTMLInputElement) {
       setVisionEnabled(target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
+        updateTopbarLiveChip()
       })
     } else if (target.dataset.v16UltraEnabled && target instanceof HTMLInputElement) {
       setVisionUltraEnabled(target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
+        updateTopbarLiveChip()
       })
     } else if (target.dataset.v16NightLightingRelief && target instanceof HTMLInputElement) {
       setNightLightingRelief(target.checked, () => {
         if (state.tab === 'Settings') drawSettingsTabContent()
+        updateTopbarLiveChip()
       })
     } else if (target.dataset.v16VisionSlider && target instanceof HTMLInputElement) {
       setVisionSlider(target.dataset.v16VisionSlider as VisionSettingKey, Number(target.value), () => {

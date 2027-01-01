@@ -82,6 +82,7 @@ pub struct LiveObserver {
     present_samples: u32,
     sum_draws: u64,
     draws_samples: u32,
+    peak_draws: u32,
     vram_oom_hits: u32,
     vram_pressure_hits: u32,
     vram_eviction_hits: u32,
@@ -126,6 +127,7 @@ impl LiveObserver {
             present_samples: 0,
             sum_draws: 0,
             draws_samples: 0,
+            peak_draws: 0,
             vram_oom_hits: 0,
             vram_pressure_hits: 0,
             vram_eviction_hits: 0,
@@ -314,6 +316,9 @@ impl LiveObserver {
         if let Some(d) = win.draws {
             self.sum_draws = self.sum_draws.saturating_add(u64::from(d));
             self.draws_samples = self.draws_samples.saturating_add(1);
+            if d > self.peak_draws {
+                self.peak_draws = d;
+            }
         }
         if let Some(p) = win.prep_ms {
             self.sum_prep_ms += f64::from(p);
@@ -368,6 +373,9 @@ impl LiveObserver {
         if draws >= MIN_GAMEPLAY_DRAWS {
             self.sum_draws = self.sum_draws.saturating_add(u64::from(draws));
             self.draws_samples = self.draws_samples.saturating_add(1);
+            if draws > self.peak_draws {
+                self.peak_draws = draws;
+            }
         }
 
         // Attribute each hitch to CPU/Draw-Prep vs GPU/Present
@@ -1252,17 +1260,60 @@ fn evaluate_findings(
         }
     }
 
-    // 7) Thermal / TDP Throttling drift (STRICT: >= 10 min session, >= 30 post-warmup real gameplay windows!)
-    let post_warmup: Vec<f32> = obs
+    // 7) Thermal / Heat-Soak Drift (v1.6.0 draw-normalized STAPM detector across ALL FPS tiers >= 12!)
+    let post_warmup: Vec<&FrameWindow> = obs
         .gameplay_windows
         .iter()
         .filter(|w| w.elapsed_secs >= 60)
-        .map(|w| w.fps)
         .collect();
-    if metrics.duration_secs >= 600 && post_warmup.len() >= 30 {
+    if metrics.duration_secs >= 900 && post_warmup.len() >= 24 {
         let third = post_warmup.len() / 3;
-        let first_avg = post_warmup[..third].iter().sum::<f32>() / third as f32;
-        let last_avg = post_warmup[post_warmup.len() - third..].iter().sum::<f32>() / third as f32;
+        let early = &post_warmup[..third];
+        let late = &post_warmup[post_warmup.len() - third..];
+        let first_avg = early.iter().map(|w| w.fps).sum::<f32>() / third as f32;
+        let last_avg = late.iter().map(|w| w.fps).sum::<f32>() / third as f32;
+        let early_draws: Vec<u32> = early.iter().filter_map(|w| w.draws).collect();
+        let late_draws: Vec<u32> = late.iter().filter_map(|w| w.draws).collect();
+        let similar_or_lighter_scene = if !early_draws.is_empty() && !late_draws.is_empty() {
+            let e_d = early_draws.iter().map(|&d| f64::from(d)).sum::<f64>() / early_draws.len() as f64;
+            let l_d = late_draws.iter().map(|&d| f64::from(d)).sum::<f64>() / late_draws.len() as f64;
+            l_d <= e_d * 1.15
+        } else {
+            true
+        };
+        let drop_pct = if first_avg > 0.1 {
+            ((first_avg - last_avg) / first_avg) * 100.0
+        } else {
+            0.0
+        };
+        if first_avg >= 12.0 && drop_pct >= 12.0 && (first_avg - last_avg) >= 1.5 && similar_or_lighter_scene {
+            out.push(Finding {
+                id: "thermal_drift".into(),
+                severity: Severity::Info,
+                confidence: 0.90,
+                title_en: format!("Gradual Thermal Heat-Soak Drift ({first_avg:.1} → {last_avg:.1} FPS · -{drop_pct:.0}%)"),
+                title_ar: format!("تهدئة حرارية تدريجية أثناء اللعب الطويل ({first_avg:.1} ← {last_avg:.1} FPS · -{drop_pct:.0}%)"),
+                detail_en: format!(
+                    "Late-session FPS drifted down {drop_pct:.0}% ({first_avg:.1} → {last_avg:.1} FPS) at similar or lighter draw load — typical STAPM heat-soak after 15–30+ minutes on handhelds/laptops (not a settings defect). Raise your fan curve (Custom 20–25W), enable Slow Charging under load, or switch XeSS → FSR for cooler marathon runs."
+                ),
+                detail_ar: format!(
+                    "تراجعت الإطارات تدريجياً بنسبة {drop_pct:.0}% في آخر الجلسة ({first_avg:.1} ← {last_avg:.1} FPS) عند نفس تعقيد المشهد أو أقل — تهدئة حرارية طبيعية (STAPM) بعد اللعب المتواصل وليست خللاً في الإعدادات. ارفع منحنى المروحة (20–25W)، فعّل الشحن البطيء أثناء اللعب، أو جرّب FSR في الجلسات الطويلة جداً."
+                ),
+                evidence: vec![EvidenceItem {
+                    timestamp: ts,
+                    metric: "fps.thermal_drift".into(),
+                    value: format!("{first_avg:.1} -> {last_avg:.1} (-{drop_pct:.0}%)"),
+                    limit: Some("-12%".into()),
+                }],
+                related_settings: vec!["frame_rate".into(), "upscaler".into()],
+                mod_name: None,
+                session_id: Some(session_id.into()),
+            });
+        }
+    } else if metrics.duration_secs >= 600 && post_warmup.len() >= 30 {
+        let third = post_warmup.len() / 3;
+        let first_avg = post_warmup[..third].iter().map(|w| w.fps).sum::<f32>() / third as f32;
+        let last_avg = post_warmup[post_warmup.len() - third..].iter().map(|w| w.fps).sum::<f32>() / third as f32;
         if first_avg >= 22.0 && last_avg < first_avg * 0.82 && (first_avg - last_avg) >= 3.5 {
             out.push(Finding {
                 id: "thermal_throttle".into(),
@@ -1283,6 +1334,40 @@ fn evaluate_findings(
                 session_id: Some(session_id.into()),
             });
         }
+    }
+
+    // 7b) v1.6.0 Night / Local Lighting Draw-Call Spike Detector (suggests Night Stutter Relief: lighting_quality -> low!)
+    let lighting_is_low = values
+        .get("lighting_quality")
+        .is_some_and(|v| v.eq_ignore_ascii_case("low"));
+    let heavy_draws = metrics.avg_draws.is_some_and(|d| d >= 4200) || obs.peak_draws >= 4800;
+    let rough_pacing = metrics.p99_frame_ms.is_some_and(|p| p >= 105.0)
+        || metrics.stutter_spikes >= 6
+        || obs.gpu_hitches >= 10;
+    if !lighting_is_low && heavy_draws && rough_pacing {
+        let shown_draws = obs.peak_draws.max(metrics.avg_draws.unwrap_or(0));
+        out.push(Finding {
+            id: "night_draw_spike".into(),
+            severity: Severity::Warn,
+            confidence: 0.91,
+            title_en: format!("Heavy Local Lighting / Night Draw Spike ({shown_draws} draws/frame)"),
+            title_ar: format!("طفرة إضاءة ليلية مرتفعة ({shown_draws} draw/frame)"),
+            detail_en: format!(
+                "Local streetlamps and dynamic lights pushed scene draws to {shown_draws}/frame with elevated P99 frame spikes. Turning on Night Stutter Relief (lighting_quality → low) trims night draw load and boosts 1% Low smoothness while keeping texture detail and Black Wall Vision clarity intact."
+            ),
+            detail_ar: format!(
+                "رفعت أعمدة الإنارة والإضاءة الموضعية الليلية أوامر الرسم إلى {shown_draws} draw/frame مع ارتفاع طفرات P99. تفعيل «تخفيف تقطيع الليل» (lighting_quality ← low) يخفف حمل الليل ويرفع 1% Low مع إبقاء دقة الخامات ونقاء Black Wall Vision كما هي."
+            ),
+            evidence: vec![EvidenceItem {
+                timestamp: ts,
+                metric: "scene.peak_draws".into(),
+                value: format!("{shown_draws} draws"),
+                limit: Some("4800 draws".into()),
+            }],
+            related_settings: vec!["lighting_quality".into(), "draw_scale".into()],
+            mod_name: None,
+            session_id: Some(session_id.into()),
+        });
     }
 
     // 8) Mod / Plugin Spikes (distinguishes one-time startup init from ongoing gameplay stutter!)
@@ -1644,6 +1729,48 @@ mod tests {
             "expected fg_low_base_fps warning when FG=2x below 20 FPS: {:?}",
             rec.findings
         );
+    }
+
+    #[test]
+    fn v16_observer_detects_thermal_drift_and_night_draw_spike_accurately() {
+        let mut obs = LiveObserver::new(true, "live_and_post".into());
+        // Simulate a 20-minute Legion Go session where FPS drifts 17.5 -> 14.5 at similar/lighter draws
+        // plus heavy nighttime streetlamp draw spikes (5,400 draws, P99 = 115 ms).
+        obs.started_at = obs.started_at.saturating_sub(1200);
+        for i in 0..30 {
+            let late = i >= 18;
+            let fps = if late { 14.4 } else { 17.6 };
+            let draws = if i < 6 { 5400 } else if late { 3600 } else { 4000 };
+            obs.commit_window(FrameWindow {
+                elapsed_secs: 100 + i * 35,
+                fps,
+                avg_ms: 1000.0 / fps,
+                median_ms: Some(1000.0 / fps),
+                p99_ms: Some(if i < 6 { 118.0 } else { 96.0 }),
+                longest_ms: Some(130.0),
+                draws: Some(draws),
+                prep_ms: Some(8.8),
+            });
+        }
+        let hw = legion_go_hw();
+        let cfg = Config::default();
+        let vals = Values::from([("lighting_quality".into(), "medium".into())]);
+        let tmp = tempfile::tempdir().unwrap();
+        let rec = obs.finalize(
+            &hw,
+            &cfg,
+            &vals,
+            tmp.path(),
+            false,
+            None,
+            RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            &[],
+            &[],
+            None,
+        );
+        let ids: Vec<&str> = rec.findings.iter().map(|f| f.id.as_str()).collect();
+        assert!(ids.contains(&"thermal_drift"), "expected thermal_drift on 17.6 -> 14.4 drift: {ids:?}");
+        assert!(ids.contains(&"night_draw_spike"), "expected night_draw_spike at 5400 draws + 118ms P99: {ids:?}");
     }
 }
 

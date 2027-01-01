@@ -277,7 +277,7 @@ pub fn validate_changes(
                     });
                     continue;
                 };
-                if def.page != Page::Picture {
+                if def.page != Page::Picture && ch.key != "lighting_quality" {
                     errors.push(ValidationRejection {
                         key: ch.key.clone(),
                         code: "NON_PICTURE_SETTING".into(),

@@ -617,7 +617,7 @@ function renderSetup(): string {
         <p>${tx('Copy diagnostics and attach them to a Black Wall issue. Personal paths are removed.')}</p>
         <button type="button" class="btn" data-action="copy-diagnostics">${icons.copy}<span>${tx('Copy diagnostics')}</span></button>
         <button type="button" class="btn ghost" data-action="open-logs">${icons.folder}<span>${tx('Open Logs Folder')}</span></button>
-        <button type="button" class="btn ghost" data-action="open-whats-new">✦ <span>${esc(getLanguage() === 'ar' ? 'ما الجديد في v1.5.0' : 'What’s New in v1.5.0')}</span><span class="bw-new-badge">${getLanguage() === 'ar' ? 'جديد' : 'NEW'}</span></button>
+        <button type="button" class="btn ghost" data-action="open-whats-new">✦ <span>${esc(getLanguage() === 'ar' ? 'ما الجديد في v1.6.0' : 'What’s New in v1.6.0')}</span><span class="bw-new-badge">${getLanguage() === 'ar' ? 'جديد' : 'NEW'}</span></button>
       </aside></div>
       ${renderRuntimes()}
     </div>`

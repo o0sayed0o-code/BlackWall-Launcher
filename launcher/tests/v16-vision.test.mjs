@@ -18,6 +18,7 @@ const {
   VISION_ULTRA_PRESETS,
   VISION_SETTING_KEYS,
   renderV16VisionSection,
+  visionActionbarPillState,
 } = await import('../src/v16-vision.ts')
 
 test('Black Wall Vision & Vision ULTRA UI renders two independent ON/OFF switches, 4 ULTRA presets, and dual Split-Screen in EN & AR', async () => {
@@ -66,6 +67,17 @@ test('Black Wall Vision & Vision ULTRA UI renders two independent ON/OFF switche
     assert.equal(VISION_PRESETS.length, 6)
     assert.equal(VISION_ULTRA_PRESETS.length, 4)
     assert.equal(VISION_SETTING_KEYS.length, 11)
+
+    const pillAr = visionActionbarPillState()
+    assert.equal(pillAr.tone, 'ultra')
+    assert.match(pillAr.text, /ULTRA/)
+    assert.match(pillAr.text, /🌙/)
+
+    await setLanguage('en', null)
+    state.values = { vision_enabled: 'off', vision_ultra_enabled: 'off', lighting_quality: 'medium' }
+    const pillOff = visionActionbarPillState()
+    assert.equal(pillOff.tone, 'off')
+    assert.match(pillOff.text, /Vision: OFF/)
   } finally {
     state.values = prevValues
     globalThis.document.documentElement = { dir: 'ltr', lang: 'en' }

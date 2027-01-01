@@ -157,6 +157,28 @@ pub const ISSUE_CATALOG: &[IssueCatalogEntry] = &[
         related_settings: &["prepareMode", "backgroundPreWarm"],
     },
     IssueCatalogEntry {
+        id: "thermal_drift",
+        severity: Severity::Info,
+        title_en: "Gradual Thermal / Heat-Soak FPS Drift",
+        title_ar: "تهدئة حرارية تدريجية (تشبّع حرارة الجهاز)",
+        cause_en: "FPS drifted down >= 12% late in a long session at equal or lighter scene complexity (common STAPM heat-soak on Ryzen Z1 Extreme / handheld PCs after 20–30+ minutes, especially under Intel XeSS DP4a or while fast-charging).",
+        cause_ar: "انخفضت الإطارات تدريجياً بنسبة >= 12% في آخر الجلسة الطويلة عند نفس تعقيد المشهد أو أقل (تهدئة STAPM حرارية طبيعية على الأجهزة المحمولة بعد ~25 دقيقة خاصة مع XeSS أو الشحن السريع).",
+        guidance_en: "Do not downgrade visual quality unnecessarily — raise your fan curve (Custom 20–25W + Performance Fan), enable Slow Charging under load, or optionally toggle FSR 3.1 for marathon sessions.",
+        guidance_ar: "لا حاجة لتخفيض جودة الصورة — ارفع سرعة المروحة (Custom 20–25W + مروحة أعلى)، فعّل الشحن البطيء أثناء اللعب، أو بدّل اختيارياً إلى FSR 3.1 في الجلسات الطويلة جداً.",
+        related_settings: &["frame_rate", "upscaler"],
+    },
+    IssueCatalogEntry {
+        id: "night_draw_spike",
+        severity: Severity::Warn,
+        title_en: "Heavy Night / Local Lighting Draw-Call Spike",
+        title_ar: "طفرة أوامر رسم بسبب الإضاءة الموضعية ليلاً",
+        cause_en: "Nighttime streetlamps and local lights pushed draw calls above 4,800/frame with P99 spikes (> 105 ms), creating stutter even when daytime scenes are smooth.",
+        cause_ar: "تسبّبت أعمدة الإنارة والإضاءة الموضعية ليلاً بارتفاع أوامر الرسم فوق 4,800 draw/frame مع قفزات P99 (> 105 ms) مما يسبب تقطيعاً ليلياً.",
+        guidance_en: "Enable Night Stutter Relief (lighting_quality → low) inside the Black Wall Vision card to cut night draw spikes and lift 1% Low smoothness without reducing texture clarity or Vision sharpness.",
+        guidance_ar: "فعّل «تخفيف تقطيع الليل» (lighting_quality ← low) داخل بطاقة Black Wall Vision لتخفيف طفرة الإضاءة الليلية ورفع 1% Low دون المساس بدقة الخامات أو نقاء Vision.",
+        related_settings: &["lighting_quality", "draw_scale"],
+    },
+    IssueCatalogEntry {
         id: "thermal_throttle",
         severity: Severity::Warn,
         title_en: "Sustained FPS Drop (Possible Thermal / Power Throttling)",
@@ -719,8 +741,9 @@ fn build_launch_card(key: &str) -> EffectCard {
 
 fn build_setting_card(def: &'static crate::settings::Setting) -> EffectCard {
     let key = def.key;
+    let verified_page = def.page == Page::Picture || key == "lighting_quality";
     let tunable = !is_denylisted(key)
-        && def.page == Page::Picture
+        && verified_page
         && TUNABLE_SETTINGS_KEYS.contains(&key);
     let page_name = match def.page {
         Page::Picture => "Picture",
@@ -771,6 +794,15 @@ fn curated_picture_spec(key: &str) -> Option<CardSpec> {
             summary_ar: "دقة العرض النهائية بالبكسل.",
             when_en: "Lower to gain FPS and save VRAM; match native display ratio.",
             when_ar: "خفّضها لزيادة الإطارات وتوفير VRAM، وطابق نسبة أبعاد الشاشة.",
+        },
+        "lighting_quality" => CardSpec {
+            risk: RiskLevel::Safe,
+            vendor: VendorRequirement::Any,
+            effects: EffectVector::new(-2, -1, -2, 1, 0),
+            summary_en: "Local lighting & nighttime streetlamp shading quality (also controlled by Night Stutter Relief inside Black Wall Vision).",
+            summary_ar: "جودة الإضاءة الموضعية وأعمدة الإنارة ليلاً (مرتبط أيضاً بمفتاح تخفيف تقطيع الليل داخل بطاقة Black Wall Vision).",
+            when_en: "Lower to Low if nighttime streetlamp scenes cause 4,800+ draw-call spikes or 1% Low stutter on handhelds/iGPUs — keeps textures and Vision clarity untouched.",
+            when_ar: "خفّضه إلى Low عند حدوث تقطيع ليلي أو طفرات draw calls (4,800+) عند أعمدة الإنارة — يحافظ على دقة الخامات ونقاء Black Wall Vision بالكامل.",
         },
         "display_mode" => CardSpec {
             risk: RiskLevel::Safe,
@@ -1151,7 +1183,8 @@ mod tests {
             assert!(!card.when_to_change_ar.trim().is_empty(), "empty when_ar for {}", def.key);
             assert!(card.effects.is_valid(), "out-of-range EffectVector for {}", def.key);
 
-            if is_denylisted(def.key) || def.page != Page::Picture {
+            let verified_page = def.page == Page::Picture || def.key == "lighting_quality";
+            if is_denylisted(def.key) || !verified_page {
                 assert!(
                     !card.tunable_by_assistant,
                     "denylisted or non-Picture key '{}' must NOT be tunable_by_assistant",
@@ -1171,8 +1204,10 @@ mod tests {
         for &key in TUNABLE_SETTINGS_KEYS {
             assert!(!is_denylisted(key), "settings key '{key}' is also denylisted!");
             assert!(
-                SETTINGS.iter().any(|s| s.key == key && s.page == Page::Picture),
-                "tunable settings key '{key}' is missing or not on Page::Picture"
+                SETTINGS
+                    .iter()
+                    .any(|s| s.key == key && (s.page == Page::Picture || key == "lighting_quality")),
+                "tunable settings key '{key}' is missing or not a verified tunable setting"
             );
             let card = kb.card(key).unwrap_or_else(|| panic!("Missing settings card '{key}'"));
             assert!(card.tunable_by_assistant, "settings key '{key}' must be tunable");

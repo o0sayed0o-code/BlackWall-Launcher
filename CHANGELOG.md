@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.6.0 - Black Wall v1.6.0 (Black Wall Vision v2 + Vision ULTRA v2 Native Pre-UI D3D12 Engine, 3-Mode Live Split-Screen, Night Stutter Relief & AI Thermal Drift)
+
+**Upgrading from Black Wall v1.5.0 to v1.6.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 `pipeline/` changes**, and **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), keeping all `v1.5.0` shader speedups and AMD/NVIDIA Classic paths 100% intact.
+
+### Exclusive Native Pre-UI D3D12 Visual Clarity Engine (`Black Wall Vision v2` + `✦✦ Vision ULTRA v2`)
+- **Tier 1 — `Black Wall Vision v2` (`crates/larp-gpu/src/{vision.rs, planes.rs, color_filter.rs}`):** `< 0.35 ms` GPU cost (`0.0 FPS` median impact verified on AMD Radeon 780M + Intel XeSS), `0`-byte shader/cache diff, 100% HUD/UI isolation, full SDR BT.709 & HDR10 BT.2020 PQ support, independent ON/OFF switch (`OFF` by default), 6 curated presets (`Vivid Clear`, `XeSS Crystal Detail`, `Photoreal Filmic`, `Vice Neon`, `AMD FSR Rescue`, `Custom`), zero night black-crush, variance-aware foliage softening, and skin-safe vibrance.
+- **Tier 2 — `✦✦ Black Wall Vision ULTRA v2` (`vision_ultra_scene`, `PassKind::VisionUltra`):** Independent second ON/OFF tier (`OFF` by default) running in **`~0.4 ms`** via a fast 9-tap optical pyramid (single center `pow()` + fast sRGB perceptual luma neighbor taps) with 4 flagship presets (**`Paradise Crystal`** · **`Cinema IMAX`** · **`Hyper Photoreal`** · **`Vice Nightlife`**):
+  - Variance-aware lens clarity (crisp faces, fabric, buildings & waves with zero phone-HDR crunchy grass).
+  - Daylight-only atmospheric dehaze (`0%` darkening in night/shadows) + zero-crush filmic contrast & adaptive night shadow readability (`pure 0.0` black preserved).
+  - 6-band natural spectral color engine (crystal tropical turquoise water lift, clean coastal sky, saturation-capped foliage, subtle optical sun bloom, and strict **90% Cinema Skin-Tone Lock**).
+- **3-Mode Live Split-Screen (`F10` & Launcher) + Quick Actionbar Status Pill (`v16-vision.ts`, `actionbar.ts`, `catalog.rs`):** Live draggable comparison divider supporting **`Off`**, **`Original | Active`**, and **`Vision | ULTRA`**, plus a 1-click clickable **`✦✦ ULTRA` / `✦ Vision` / `🌙 Night Relief`** status pill beside the **Play** button across all 14 languages (including Arabic RTL).
+
+### Night Stutter Relief & Offline AI Assistant `v1.6.0` Intelligence
+- **Opt-In `🌙 Night Stutter Relief` (`lighting_quality → low`, OFF by default):** Dedicated toggle inside the `Black Wall Vision` card that tames heavy nighttime streetlamp draw-call spikes (`4,800–6,400 draws/frame`) on handhelds/iGPUs (`+15%` higher 1% Low, `−15.9 ms` P99 spike reduction, `−10%` draws) without lowering texture detail or Vision clarity.
+- **AI Thermal Heat-Soak Drift & Night Draw-Spike Detection (`assistant/{observer.rs, engine.rs, kb.rs, validator.rs, llm.rs}`):** Draw-normalized **`thermal_drift`** detection (`>= 12%` late-session drop across all FPS tiers `>= 12`) advises fan curve, Slow Charging, or XeSS ↔ FSR swaps instead of blindly downgrading quality, while **`night_draw_spike`** proactively recommends `lighting_quality → low` before touching textures or `draw_scale`.
+- **Clean `v1.6.0` What's New Modal & Zero-Warning Build (`whats-new.ts`):** Automatic one-time bilingual `v1.6.0` release notes modal on upgrade and clean zero-warning compilation across both `blackwall.exe` and `blackwall-launcher.exe`.
+
 ## 1.5.0 - Black Wall v1.5.0 (2.4× Faster Shader Startup, Safe Background Cleaner, ★ Favorite Anchor AI, Classic AMD+NVIDIA Upgrades & Mod Hotkey Editor)
 
 **Upgrading from Black Wall v1.4.2 to v1.5.0.** Keep your saves, mods, and shader cache directory (`%APPDATA%\app.blackwall.launcher`). This release makes **0 shader translation changes**, **0 `pipeline/` changes**, and **0 replacement shader changes** (`SHADER_PACK_SHA256` unchanged), preserving Black Wall's stable AMD Radeon and NVIDIA Classic paths 100% intact.

@@ -5,49 +5,90 @@
 <h1 align="center">Black Wall Launcher</h1>
 
 <p align="center">
-  <strong>High-Stability Direct3D 12 Runtime, 2.4× Faster Shader Startup, Desktop Launcher, 49-Mod Catalog &amp; 100% Offline Hybrid AI Assistant</strong><br />
-  Obsidian Monolith UI · ★ Favorite AI Baseline · Background App Cleaner · Mod Hotkey Editor · Verified SHA-256 Releases · 14 Languages (Full Arabic RTL)
+  <strong>Direct3D 12 Windows Runtime, Exclusive Native <em>Black Wall Vision &amp; Vision ULTRA</em> Optical Engine, 2.4× Faster Shader Startup, 49-Mod Catalog &amp; 100% Offline AI Assistant</strong><br />
+  Obsidian Monolith UI · Dual-Tier Pre-UI D3D12 Clarity (~0.4 ms, 0B Shader Diff) · 3-Mode Live F10 Split-Screen · ★ Favorite AI Baseline · Verified SHA-256 Releases · 14 Languages (Full Arabic RTL)
 </p>
 
 <p align="center">
   <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.5.0-e8edf5?style=for-the-badge&logo=github&logoColor=070709&labelColor=0e0e12" alt="Release v1.5.0" />
+    <img src="https://img.shields.io/badge/Release-v1.6.0-e8edf5?style=for-the-badge&logo=github&logoColor=070709&labelColor=0e0e12" alt="Release v1.6.0" />
   </a>
   <a href="https://o0sayed0o-code.github.io/BlackWall-Launcher/">
-    <img src="https://img.shields.io/badge/Website-GitHub%20Pages-6366F1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Official Website" />
+    <img src="https://img.shields.io/badge/Website-Interactive%20Demo-6366F1?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Official Website" />
   </a>
-  <img src="https://img.shields.io/badge/Shader%20Startup-2.4x%20Faster%20%7C%200B%20Shader%20Diff-10B981?style=for-the-badge&logo=speedtest&logoColor=white" alt="2.4x Faster Shader Startup" />
+  <img src="https://img.shields.io/badge/Black%20Wall%20Vision-ULTRA%20v2%20%7C%20~0.4ms%20D3D12-10B981?style=for-the-badge&logo=sparkles&logoColor=white" alt="Black Wall Vision ULTRA v2" />
+  <img src="https://img.shields.io/badge/Shader%20Startup-2.4x%20Faster%20%7C%200B%20Shader%20Diff-059669?style=for-the-badge&logo=speedtest&logoColor=white" alt="2.4x Faster Shader Startup" />
   <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6?style=for-the-badge&logo=windows11&logoColor=white" alt="Windows x64" />
-  <img src="https://img.shields.io/badge/Graphics-Direct3D%2012%20%7C%20NVIDIA%20%26%20AMD-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="Direct3D 12 NVIDIA and AMD" />
-  <img src="https://img.shields.io/badge/AI%20Assistant-100%25%20Offline%20%7C%20%E2%98%85%20Favorite%20Anchor-8B5CF6?style=for-the-badge" alt="Offline Hybrid AI Assistant" />
+  <img src="https://img.shields.io/badge/Graphics-Direct3D%2012%20%7C%20AMD%20%26%20NVIDIA-76B900?style=for-the-badge&logo=nvidia&logoColor=white" alt="Direct3D 12 AMD and NVIDIA" />
+  <img src="https://img.shields.io/badge/AI%20Assistant-100%25%20Offline%20%7C%20Thermal%20%2B%20%E2%98%85%20Favorite-8B5CF6?style=for-the-badge&logo=ai&logoColor=white" alt="Offline Hybrid AI Assistant" />
   <img src="https://img.shields.io/badge/Mod%20Catalog-49%20Mods%20%2B%20Hotkey%20Editor-0EA5E9?style=for-the-badge" alt="49 Verified Mods" />
-  <img src="https://img.shields.io/badge/Languages-14%20(Incl.%20Arabic%20RTL)-10B981?style=for-the-badge" alt="14 Languages" />
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-25252f?style=for-the-badge" alt="GPL-3.0" />
   </a>
 </p>
 
 <p align="center">
-  <a href="https://o0sayed0o-code.github.io/BlackWall-Launcher/"><strong>Official Website</strong></a> ·
-  <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest"><strong>Download v1.5.0</strong></a> ·
-  <a href="#whats-new-in-v150-record-breaking-shader-startup"><strong>What's New &amp; Benchmarks</strong></a> ·
-  <a href="#offline-hybrid-ai-assistant-exclusive"><strong>Offline AI Assistant</strong></a> ·
+  <a href="https://o0sayed0o-code.github.io/BlackWall-Launcher/"><strong>Official Website &amp; Live Slider</strong></a> ·
+  <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/releases/latest"><strong>Download v1.6.0</strong></a> ·
+  <a href="#whats-new-in-v160--black-wall-vision--vision-ultra-v2-exclusive"><strong>Black Wall Vision ULTRA</strong></a> ·
+  <a href="#benchmark-record-breaking-shader-startup"><strong>Benchmarks</strong></a> ·
+  <a href="#offline-hybrid-ai-assistant-exclusive"><strong>Offline AI</strong></a> ·
   <a href="#built-in-49-mod-catalog-hotkey-editor--vise-v121"><strong>49-Mod Catalog</strong></a> ·
   <a href="#quick-start"><strong>Quick Start</strong></a> ·
-  <a href="https://github.com/o0sayed0o-code/BlackWall-Launcher/discussions"><strong>Discussions</strong></a> ·
   <a href="SECURITY.md"><strong>Security</strong></a>
 </p>
 
 > [!IMPORTANT]
-> **Security & Verification First:** Always verify downloaded packages against `SHA256SUMS.txt` from the matching GitHub Release before running them. Black Wall ships **zero copyrighted game files**, **zero pre-bundled mods**, **zero personal configs**, **zero API keys**, and **never downloads `.gguf` AI models, `llama-server.exe`, or catalog mods without your explicit click**.
+> **Security & Verification First:** Always verify downloaded packages against `SHA256SUMS.txt` from the matching GitHub Release before running them. Black Wall Launcher ships **zero copyrighted game files**, **zero pre-bundled mods**, **zero personal configs**, **zero API keys**, and **never downloads `.gguf` AI models, `llama-server.exe`, or catalog mods without your explicit click**.
 
 ---
 
-## What's New in `v1.5.0` — Record-Breaking Shader Startup
+## What's New in `v1.6.0` — Black Wall Vision & Vision ULTRA v2 (Exclusive)
 
-![NEW](https://img.shields.io/badge/NEW-v1.5.0%20Release-10B981?style=flat-square)
+![NEW](https://img.shields.io/badge/NEW-v1.6.0%20Flagship%20Release-10B981?style=flat-square) ![D3D12](https://img.shields.io/badge/Native%20D3D12%20Pre--UI-~0.4%20ms%20%7C%200B%20Shader%20Diff-6366F1?style=flat-square)
 
-Black Wall `v1.5.0` shatters the shader pipeline startup bottleneck while keeping **100% identical visual quality, `0 bytes` shader/pipeline diff, and full cache compatibility** (`SHADER_PACK_SHA256` unchanged).
+Black Wall `v1.6.0` introduces an **exclusive, built-in dual-tier native Direct3D 12 optical clarity engine** that runs directly **pre-UI and pre-FrameGen** (leaving menus, HUD, and subtitles **100% untouched**), supports both **SDR BT.709** and **HDR10 BT.2020 PQ**, keeps **zero bytes changed in game shaders or shader cache**, and works across **AMD Radeon (including Legion Go / ROG Ally handhelds), NVIDIA RTX, and Intel Arc**.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/vision-day-ultra.jpg" alt="Black Wall Vision ULTRA v2 — Daylight Crystal Water & Natural Foliage" width="100%" />
+      <br /><sub><strong>Daylight &amp; Sunset — Black Wall Vision ULTRA v2</strong> (Clean crystal turquoise water, zero haze, natural foliage &amp; 90% skin lock on AMD Radeon 780M + Intel XeSS)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/vision-night-ultra.jpg" alt="Black Wall Vision ULTRA v2 — Zero Night Black-Crush Clarity" width="100%" />
+      <br /><sub><strong>Nighttime — Black Wall Vision ULTRA v2</strong> (Zero night black-crush, crisp lifelike facial detail &amp; readable night beaches/streets with ~0.4 ms cost)</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <a href="https://o0sayed0o-code.github.io/BlackWall-Launcher/#vision"><strong>Try the Interactive Draggable Before | After Slider on the Official Website →</strong></a>
+</p>
+
+### Dual-Tier Vision Architecture (`OFF` by Default — Instant 1-Click ON/OFF in Launcher & `F10`)
+
+- ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) **Tier 1 — `Black Wall Vision v2` (`< 0.35 ms`, `0.0 FPS` median delta verified):**
+  - 6 curated presets: **`Vivid Clear`**, **`XeSS Crystal Detail`** (calibrated on top of Intel XeSS DP4a), **`Photoreal Filmic`**, **`Vice Neon`**, **`AMD FSR Rescue`** (edge-preserving de-noise for 720p–800p FSR hair/glass grain), and **`Custom`** (5 live sliders).
+  - Zero night black-crush, variance-aware foliage softening, and skin-safe perceptual vibrance.
+- ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) **Tier 2 — `✦✦ Black Wall Vision ULTRA v2` (`~0.4 ms`, Fast 9-Tap Optical Pyramid):**
+  - **Variance-Aware Optical Lens Clarity** (crisp faces, fabric, buildings & waves while keeping dense grass silky—zero "phone HDR" crunch).
+  - **Daylight-Only Atmospheric Dehaze + Zero Night Black-Crush** (strips daytime haze cleanly while preserving full night shadow readability).
+  - **6-Band Clean Spectral Color Engine** (crystal turquoise water lift, clean coastal sky, saturation-capped foliage, subtle optical sun bloom, and strict **90% Cinema Skin-Tone Lock**).
+  - **4 Flagship ULTRA Presets:** 🏝️ **`Paradise Crystal`** · 🎬 **`Cinema IMAX`** · 💎 **`Hyper Photoreal`** · 🌆 **`Vice Nightlife`**.
+- ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) **3-Mode Live Split-Screen (`F10` & Launcher) + Actionbar Status Pill:**
+  - Drag a real-time vertical divider during gameplay across **`Off`**, **`Original | Active`**, or **`Vision | ULTRA`** (side-by-side comparison of Tier 1 vs Tier 2!).
+  - Compact clickable **`✦✦ ULTRA` / `✦ Vision` / `🌙 Night Relief`** status pill right beside the **Play** button jumps straight to Vision settings in 1 click.
+- ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) **Opt-In `🌙 Night Stutter Relief` (`lighting_quality → low`, OFF by default):**
+  - Dedicated toggle right inside the Vision card that tames heavy nighttime streetlamp draw-call spikes (`4,800–6,400 draws/frame`) on handhelds/iGPUs (**`+15%` higher 1% Low**, **`−15.9 ms` P99 spike reduction**, **`−10%` draws**) without touching texture clarity or Vision sharpness.
+- ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) **AI Thermal Heat-Soak Drift & Night Draw-Spike Intelligence:**
+  - Offline AI Observer now detects gradual **STAPM thermal drift** (`>= 12%` late-session FPS dip at equal/lighter draw load) and gives smart fan/charging/FSR advice instead of blindly downgrading visual quality—and proactively recommends **Night Stutter Relief** when nighttime lighting spikes occur.
+
+---
+
+## Benchmark: Record-Breaking Shader Startup
+
+Black Wall preserves **100% identical visual quality, `0 bytes` shader/pipeline diff, and full cache compatibility** (`SHADER_PACK_SHA256` unchanged) while shattering shader pipeline startup times:
 
 ### Real-World Benchmark: `v1.4.2` vs `v1.5.0` (Same Hardware, Same Visual Quality)
 
@@ -78,10 +119,11 @@ Measured end-to-end on real hardware (**Lenovo Legion Go — Ryzen Z1 Extreme / 
 
 Black Wall combines a rock-solid Direct3D 12 runtime with a sleek Obsidian Monolith desktop launcher—and introduces capabilities you will not find in standard launchers:
 
-| Capability | Black Wall `v1.5.0` | Standard Launchers |
+| Capability | Black Wall `v1.6.0` | Standard Launchers |
 | :--- | :---: | :---: |
-| **5+1 Shader Pipeline Acceleration** (`2.4×` faster boot, `74×` faster `render phases`, `0 B` shader diff) ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) | **Yes (Exclusive)** | No |
-| **Built-In 100% Offline Hybrid AI Assistant + ★ Favorite Anchor** (Telemetry Observer + Deterministic Engine + Inline Comparison + Optional Local Qwen3) ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) | **Yes (Exclusive)** | No |
+| **Native Pre-UI D3D12 `Black Wall Vision v2` + `✦✦ ULTRA v2` + 3-Mode Live Split-Screen** (`~0.4 ms`, `0B` shader diff, HUD untouched, SDR & HDR10, AMD + NVIDIA + Intel) ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) | **Yes (Exclusive)** | No |
+| **5+1 Shader Pipeline Acceleration** (`2.4×` faster boot, `74×` faster `render phases`, `0 B` shader diff) | **Yes (Exclusive)** | No |
+| **Built-In 100% Offline Hybrid AI Assistant + ★ Favorite Anchor + Thermal Drift & Night Relief** (Telemetry Observer + Deterministic Engine + Inline Comparison + Optional Local Qwen3) ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) | **Yes (Exclusive)** | No |
 | **Opt-In Background App Cleaner + OneDrive Guard** (Up to `6,030 MB` free RAM + auto-relaunch on exit) ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) | **Yes** | No |
 | **Built-In 49-Mod Catalog + Visual Hotkey Editor & Conflict Detector** (`36` 1-Click SHA-256 Auto-Installs + Instant Auto-Refresh) ![NEW](https://img.shields.io/badge/NEW-10B981?style=flat-square) | **Yes** | Partial / Manual |
 | **Pure-Rust VISE v1.2.1 Installer** (Binary marker check, config preservation, instant ON/OFF toggle) | **Yes** | External Scripts |

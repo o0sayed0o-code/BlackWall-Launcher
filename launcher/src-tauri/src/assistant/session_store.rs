@@ -12,6 +12,7 @@ use crate::settings;
 
 use super::contracts::{Finding, PlanProposal, SessionMetrics};
 
+#[allow(dead_code)]
 pub const DEFAULT_MAX_SESSIONS: usize = 20;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

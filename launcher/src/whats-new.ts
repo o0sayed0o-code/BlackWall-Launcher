@@ -1,4 +1,4 @@
-//! v1.5.0 One-Time Bilingual "What's New" Release Notes Modal (Requirement `b`).
+//! v1.6.0 One-Time Bilingual "What's New" Release Notes Modal.
 //! Appears once per launcher version with a "Don't show again for this update"
 //! checkbox persisted in `config.seenReleaseNotesVersion`, and can be reopened
 //! anytime from System.
@@ -8,7 +8,7 @@ import { state } from './state'
 import { esc } from './ui'
 import { isArabicUi, renderNewBadge } from './v14-stability-rows'
 
-export const WHATS_NEW_VERSION = '1.5.0'
+export const WHATS_NEW_VERSION = '1.6.0'
 
 interface HighlightItem {
   icon: string
@@ -20,39 +20,39 @@ interface HighlightItem {
 
 const HIGHLIGHTS: readonly HighlightItem[] = [
   {
-    icon: '⚡',
-    titleEn: '5 Safe Shader & Pipeline Speedups + Pre-Launch RAM Guard',
-    titleAr: 'تسريع الشيدرز والـ Pipelines (النقاط الـ 5 + حارس الـ RAM)',
-    descEn: 'Incremental archive scan index (< 2s re-scans), Balanced default Prepare mode (3–5× faster), Silent Background Pre-Warm, Quick Launch (drawn), Windows Defender cache exclusion in System → PC Setup, and automatic launcher RAM trimming — with 0 bytes changed in shaders or quality.',
-    descAr: 'فهرس مسح تدريجي للأرشيفات (< 2 ثانية)، وضع Balanced افتراضي (أسرع 3–5×)، تسخين خلفي صامت، إقلاع سريع (drawn)، استثناء Windows Defender لمجلد الكاش من النظام ← فحص الجهاز، وتقليص ذاكرة اللانشر تلقائياً — مع 0 بايت تغيير في الشيدرز أو الجودة.',
-  },
-  {
-    icon: '🧹',
-    titleEn: 'Safe Opt-In Background App Cleaner (Game Boost)',
-    titleAr: 'منظّف تطبيقات الخلفية الآمن قبل اللعب (Game Boost)',
-    descEn: 'Safely closes heavy user apps (browsers, Discord, Spotify) before Play with immutable protection for Windows, GPU drivers, controllers, Legion Go tools, OneDrive & Cloud Files — offering both a 1-click RAM popup and silent auto-clean, plus a strict guard watching ONLY the apps you closed.',
-    descAr: 'يغلق التطبيقات الثقيلة بالخلفية (المتصفحات، Discord، Spotify) بلطف قبل اللعب مع حماية مطلقة لنظام Windows والتعريفات والكنترولر وأدوات Legion Go وتطبيق OneDrive — ويدعم نافذة التأكيد السريعة والتنظيف التلقائي الصامت مع حارس يراقب فقط التطبيقات التي اخترت إغلاقها.',
-  },
-  {
-    icon: '🎯',
-    titleEn: 'Classic Engine Precision Upgrades (AMD + NVIDIA · 0-Byte Shader Diff)',
-    titleAr: 'ترقيات المحرك الكلاسيكي لكروت AMD وNVIDIA (بـ 0 بايت فرق شيدرز)',
-    descEn: 'Preserves the rock-solid VODKA AMD core & 100% shader cache compatibility while adding Series S mip-bias shimmer cleanup under FSR/DLSS/XeSS, NVIDIA Ray Reconstruction Model E (Balanced+) with >=32 jitter phases, profile-aware NVIDIA DXCache tracking, and <20 FPS Frame Generation warnings.',
-    descAr: 'يحافظ على استقرار نواة VODKA لكروت AMD وتوافق كاش الشيدرز 100%، مع إضافة تنظيف تموجات Series S تحت FSR/DLSS/XeSS، وترقية NVIDIA Ray Reconstruction إلى Model E + 32 موضع Jitter وتتبع DXCache للبروفايل، وتحذير توليد الإطارات تحت 20 FPS حقيقية.',
-  },
-  {
     icon: '✦',
-    titleEn: 'Smarter Offline AI Assistant (★ Favorite Anchor, 🧪 Trials & Undo Memory)',
-    titleAr: 'مساعد ذكي أوفلاين (★ التعديل المفضّل + للتجربة فقط + ذاكرة Undo)',
-    descEn: 'Pin your best-performing setup as ★ Favorite so new AI suggestions are badged as Experimental Trials, automatically compared after gameplay with 1-click Restore ★ Favorite or Promote ★. Persistent Undo memory, Wait-for-New-Session anti-cascade lock, crash-safe Do-No-Harm protection, and full Qwen3 sync.',
-    descAr: 'ثبّت إعدادك الأفضل بعلامة ★ المفضّل ليقارن الذكاء أي تعديل تجريبي جديد (للتجربة فقط 🧪) بنتائج تعديلك المفضّل ويعرض العودة إليه أو ترقيته بضغطة واحدة. مع ذاكرة Undo دائمة، قفل انتظار جلسة جديدة، وحماية كاملة بعد الكراش وتحديث Qwen3.',
+    titleEn: 'Black Wall Vision v2 — Exclusive Native Pre-UI D3D12 Clarity Engine',
+    titleAr: 'Black Wall Vision v2 — محرك وضوح D3D12 أصلي وحصري',
+    descEn: 'Instant ON/OFF master switch (< 0.35 ms, ~0 FPS impact, 0-byte shader/cache diff, HUD 100% untouched, SDR & HDR10). Features 6 curated presets (Vivid Clear, XeSS Crystal Detail, Photoreal Filmic, Vice Neon, AMD FSR Rescue, Custom), zero night black-crush, and silky foliage handling.',
+    descAr: 'مفتاح تشغيل/إطفاء فوري (< 0.35 ms، تأثير ~0 FPS، فرق 0 بايت في الشيدرز، القوائم والـ HUD محمية 100% في SDR وHDR10). يضم 6 بروفايلات مدروسة (بما فيها XeSS Crystal Detail وAMD FSR Rescue) مع رؤية ليلية واضحة بلا سحق للسواد.',
   },
   {
-    icon: '⌨',
-    titleEn: 'Auto-Refreshing Mods + In-Launcher Mod Hotkey Editor',
-    titleAr: 'تحديث تلقائي للمودات + محرّر أزرار المودات وكاشف التعارضات',
-    descEn: 'Newly downloaded mods refresh automatically with instant On/Off toggles in both Catalog & Installed views. Edit keyboard & controller combos (Kerosene, ViceHook & config-backed mods) with automatic cross-mod & F5–F10 conflict badges.',
-    descAr: 'تتحدث قائمة المودات أوتوماتيكياً فور تنزيل أي مود مع مفتاح تشغيل/إيقاف فوري. كما يمكنك تعديل أزرار الكيبورد والكنترولر للمودات مباشرة من اللانشر مع تنبيهات فورية لأي تعارض مفاتيح.',
+    icon: '🏝️',
+    titleEn: 'Black Wall Vision ULTRA v2 — Natural Cinema Mastery (~0.4 ms)',
+    titleAr: 'Black Wall Vision ULTRA v2 — النقاء السينمائي الطبيعي (~0.4 ms)',
+    descEn: 'Independent second ON/OFF tier powered by a fast 9-tap optical pyramid, daylight-only atmospheric dehaze, zero night black-crush, ARRI-style natural color separation (zero phone-HDR oversaturation), 90% cinema skin-tone lock, and 4 flagship presets: Paradise Crystal, Cinema IMAX, Hyper Photoreal & Vice Nightlife.',
+    descAr: 'مستوى ثانٍ مستقل بمفتاح ON/OFF خاص: هرم بصري سريع من 9 عيّنات، إزالة ضباب نهارية فقط، رؤية ليلية نقية، ألوان طبيعية نظيفة بلا حدة Phone HDR، حماية بشرة 90%، و4 بروفايلات فاخرة: جزر تايلاند الكريستالية، فيلم IMAX، واقعية قصوى، وليونيدا الليلية.',
+  },
+  {
+    icon: '◧',
+    titleEn: '3-Mode Live Split-Screen (F10 + Launcher) & Quick Actionbar Status Pill',
+    titleAr: 'شاشة منقسمة حيّة بـ 3 أوضاع (F10 + اللانشر) + شارة الحالة السريعة',
+    descEn: 'Drag the live Before | After divider right inside gameplay via F10 → Graphics → Black Wall Vision to compare Original | Active or Vision | ULTRA side by side, and view your active Vision / Night Relief state right next to Play.',
+    descAr: 'اسحب خط المقارنة الحي مباشرة أثناء اللعب من F10 للمقارنة بين الأصل | النشط أو بين Vision | ULTRA جنباً إلى جنب، مع شارة حالة سريعة بجانب زر Play للتحقق والوصول بنقرة واحدة.',
+  },
+  {
+    icon: '🌙',
+    titleEn: 'Opt-In Night Stutter Relief (Low Lighting Quality Toggle)',
+    titleAr: 'خيار تخفيف تقطيع الليل الاختياري (Lighting Quality ← Low)',
+    descEn: 'Off by default right beside Black Wall Vision: tames heavy nighttime streetlamp draw-call spikes (4,800–6,400 draws) on handhelds & iGPUs (+15% smoother 1% Low, -15.9 ms P99 spikes) without reducing texture detail or Vision clarity.',
+    descAr: 'متوقف افتراضياً بجانب بطاقة Vision: يخفف طفرة أعمدة الإنارة الليلية على الأجهزة المحمولة وكروت iGPU (يرفع 1% Low بـ +15% ويخفض طفرات P99) مع الحفاظ الكامل على دقة الخامات ونقاء Vision.',
+  },
+  {
+    icon: '🤖',
+    titleEn: 'AI Thermal Heat-Soak Drift & Night Draw-Spike Intelligence',
+    titleAr: 'ذكاء اصطناعي يفهم التشبّع الحراري وطفرة إضاءة الليل',
+    descEn: 'The offline AI Assistant now detects gradual STAPM thermal drift in long sessions and advises fan/charging tuning instead of blindly lowering quality — and proactively recommends Night Stutter Relief when nighttime draw spikes occur.',
+    descAr: 'يرصد المساعد الذكي الأوفلاين التهدئة الحرارية التدريجية في الجلسات الطويلة فينصح بضبط المروحة/الشحن بدل خفض الجودة خطأً، كما يقترح تفعيل تخفيف تقطيع الليل تلقائياً عند رصد طفرات إضاءة ليلية.',
   },
 ]
 
@@ -72,8 +72,8 @@ export function openWhatsNewModal(fromAutoBoot = false): void {
     ? `ما الجديد في Black Wall v${WHATS_NEW_VERSION}`
     : `What’s New in Black Wall v${WHATS_NEW_VERSION}`
   const subtitle = ar
-    ? 'ترقية شاملة لتسريع إقلاع الشيدرز، تنظيف الخلفية الآمن، المساعد الذكي، وإدارة أزرار المودات — مع الحفاظ الكامل على جودة اللعب والكاش.'
-    : 'A major performance & usability upgrade for faster shader startup, safe background cleaning, smarter offline AI, and in-launcher mod hotkeys — with zero quality or shader changes.'
+    ? 'إطلاق محركَي Black Wall Vision v2 وBlack Wall Vision ULTRA v2 الأصليين في D3D12 مع شاشة المقارنة المنقسمة الحية، تخفيف تقطيع الليل، وكاشف الحرارة الذكي — مع 0 بايت فرق في الشيدرز.'
+    : 'Introducing Black Wall Vision v2 & Black Wall Vision ULTRA v2 native D3D12 clarity engines with 3-mode live Split-Screen, opt-in Night Stutter Relief, and AI Thermal Drift intelligence — with 0-byte shader diff.'
   const checkLabel = ar
     ? `لا تظهر هذه النافذة مجدداً لهذا التحديث (v${WHATS_NEW_VERSION})`
     : `Don’t show again for this update (v${WHATS_NEW_VERSION})`

@@ -9,6 +9,7 @@ import { el, formatDuration, tx } from './render'
 import { state } from './state'
 import { esc } from './ui'
 import { updateMenu } from './updates'
+import { visionActionbarPillState } from './v16-vision'
 
 function actionbar(): string {
   return `<footer class="actionbar">
@@ -27,6 +28,7 @@ function actionbar(): string {
       <input type="checkbox" id="play-after">${tx('Play when done')}
     </label>
     <div class="key-hints" id="key-hints"></div>
+    <button type="button" class="bw-vision-bar-pill" id="bw-vision-bar-pill" data-v16-jump-vision="1" hidden></button>
     <div class="launch-group">
       <button type="button" class="btn primary btn-launch" id="topbar-launch" data-action="topbar-launch" disabled>
         ${icons.play}<span>${tx('Play')}</span>
@@ -85,6 +87,17 @@ function updateTopbarLiveChip(): void {
   status.title = detail || title
   el('rail-status-text')!.textContent = title
   el('rail-status-detail')!.textContent = detail.replace(/\d+×\d+/g, size => '⁦' + size + '⁩')
+  const vPill = el<HTMLButtonElement>('bw-vision-bar-pill')
+  if (vPill) {
+    const showPill = firstRunReady() && !state.process?.active
+    vPill.hidden = !showPill
+    if (showPill) {
+      const info = visionActionbarPillState()
+      vPill.textContent = info.text
+      vPill.title = info.tooltip
+      vPill.dataset.tone = info.tone
+    }
+  }
 }
 
 let focusAfterStart = false

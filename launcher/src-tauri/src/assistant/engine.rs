@@ -346,6 +346,8 @@ fn build_changes_for_goal(
     let gpu_bound = has_finding(input.findings, "gpu_bound");
     let stutter = has_finding(input.findings, "stutter_high_p1");
     let thermal = has_finding(input.findings, "thermal_throttle");
+    let thermal_drift = has_finding(input.findings, "thermal_drift");
+    let night_draw_spike = has_finding(input.findings, "night_draw_spike");
     let gpu_hang = has_finding(input.findings, "gpu_hang");
 
     let active_cap = active_fps_cap(input.values);
@@ -391,6 +393,17 @@ fn build_changes_for_goal(
                 | "gpu_hang"
                 | "dlss_heavy_preset"
         ) {
+            used.push(f.id.clone());
+        } else if f.id == "thermal_drift" {
+            used.push(f.id.clone());
+            advisories.push(Advisory {
+                id: "thermal_drift".into(),
+                severity: Severity::Info,
+                text_en: f.detail_en.clone(),
+                text_ar: f.detail_ar.clone(),
+                mod_name: None,
+            });
+        } else if f.id == "night_draw_spike" {
             used.push(f.id.clone());
         } else if f.id == "system_ram_pressure" || f.id == "startup_ram_throttle" {
             used.push(f.id.clone());
@@ -1168,6 +1181,48 @@ fn build_changes_for_goal(
         real_hazard,
     );
 
+    // v1.6.0 Night Draw-Call Relief: when heavy local lighting / streetlamp draws spike P99,
+    // recommend `lighting_quality -> low` BEFORE touching texture detail or draw_scale!
+    if night_draw_spike && !crashed_or_short {
+        let cur_light = current_value(
+            input.config,
+            input.values,
+            "lighting_quality",
+            SettingTarget::SettingsIni,
+        );
+        if !cur_light.eq_ignore_ascii_case("low") {
+            push_escalation(
+                &mut target_changes,
+                input,
+                "lighting_quality",
+                "low",
+                "night_draw_relief",
+                "Detected heavy nighttime lighting draw spikes — lowering lighting_quality to Low trims streetlamp draws and boosts 1% Low smoothness without reducing texture detail or Black Wall Vision clarity.",
+                "تم رصد طفرة أوامر رسم بسبب إضاءة الليل — خفض lighting_quality إلى Low يقلّل عبء أعمدة الإنارة ويرفع 1% Low دون المساس بدقة الخامات أو نقاء Black Wall Vision.",
+            );
+        }
+    }
+
+    // v1.6.0 Thermal Heat-Soak Drift Guard: when late-session STAPM thermal drift
+    // occurred with no real VRAM/crash hazard and the user did NOT click a goal button,
+    // never blindly downgrade visual quality levers (upscaler_mode/draw_scale/textures/density)
+    // — the thermal_drift advisory already guides fan curve, Slow Charging & marathon FSR!
+    let thermal_only_skip =
+        !explicit_goal_request && thermal_drift && !real_hazard && !vram_pressure && !ram_pressure;
+    if thermal_only_skip {
+        target_changes.retain(|c| {
+            !matches!(
+                c.key.as_str(),
+                "upscaler_mode"
+                    | "draw_scale"
+                    | "texture_detail"
+                    | "crowd_density"
+                    | "traffic_density"
+                    | "resolution"
+            )
+        });
+    }
+
     // --- 12) Escalation Pass (Break Dead-End when stressed & static table produced 0 render/in-game changes!) ---
     let has_render_change = target_changes.iter().any(|c| {
         !matches!(
@@ -1178,7 +1233,7 @@ fn build_changes_for_goal(
                 | "preloadNoDepthMode"
         )
     });
-    if !has_render_change && perf_stressed && !undo_suppressed {
+    if !has_render_change && perf_stressed && !undo_suppressed && !thermal_only_skip {
         run_escalation_pass(
             profile,
             input,
@@ -2324,12 +2379,23 @@ fn step_down_texture(v: &str) -> Option<&'static str> {
     }
 }
 
+fn quality_tier_rank(v: &str) -> u8 {
+    match v.trim().to_ascii_lowercase().as_str() {
+        "low" => 1,
+        "medium" | "default" => 2,
+        "high" => 3,
+        "ultra" => 4,
+        _ => 2,
+    }
+}
+
 pub(crate) fn compare_load_direction(key: &str, from: &str, to: &str) -> Option<std::cmp::Ordering> {
     match key {
         "draw_scale" => Some(draw_rank(to).cmp(&draw_rank(from))),
         "crowd_density" | "traffic_density" => Some(density_rank(to).cmp(&density_rank(from))),
         "upscaler_mode" => Some(upscaler_mode_rank(to).cmp(&upscaler_mode_rank(from))),
         "texture_detail" => Some(texture_rank(to).cmp(&texture_rank(from))),
+        "lighting_quality" => Some(quality_tier_rank(to).cmp(&quality_tier_rank(from))),
         "console" => Some(console_rank(to).cmp(&console_rank(from))),
         "frame_rate" => Some(fps_cap_rank(to).cmp(&fps_cap_rank(from))),
         "resolution" => match (resolution_pixels(from), resolution_pixels(to)) {
@@ -3709,6 +3775,115 @@ mod tests {
         assert!(
             !hazard_plan.changes.is_empty(),
             "Assistant MUST wake up and propose fixes when real VRAM/FPS hazard occurs!"
+        );
+    }
+
+    #[test]
+    fn thermal_drift_advises_without_downgrade_and_night_draw_spike_proposes_low_lighting() {
+        let hw = mk_hw("AMD Radeon(TM) Graphics", 0x1002, 6.0, 1280, 800, 16);
+        let cfg = Config::default();
+        let vals = Values::from([
+            ("upscaler".into(), "xess".into()),
+            ("upscaler_mode".into(), "balanced".into()),
+            ("draw_scale".into(), "70%".into()),
+            ("crowd_density".into(), "50%".into()),
+            ("traffic_density".into(), "50%".into()),
+            ("frame_rate".into(), "40".into()),
+            ("lighting_quality".into(), "medium".into()),
+        ]);
+
+        // 1) Pure thermal drift on a healthy session -> advisory ONLY, no blind draw/upscaler downgrade!
+        let thermal_only = [Finding {
+            id: "thermal_drift".into(),
+            severity: Severity::Info,
+            confidence: 0.90,
+            title_en: "Gradual Thermal Heat-Soak Drift".into(),
+            title_ar: "تهدئة حرارية تدريجية".into(),
+            detail_en: "Raise fan curve / Slow Charging.".into(),
+            detail_ar: "ارفع المروحة / الشحن البطيء.".into(),
+            evidence: vec![],
+            related_settings: vec!["frame_rate".into(), "upscaler".into()],
+            mod_name: None,
+            session_id: Some("s-therm".into()),
+        }];
+        let therm_metrics = SessionMetrics {
+            duration_secs: 1500,
+            avg_fps: Some(16.2),
+            p50_fps: Some(16.2),
+            p1_low_fps: Some(10.0),
+            vram_peak_mb: Some(7200),
+            vram_budget_mb: Some(10247),
+            gameplay_windows: 60,
+            ..Default::default()
+        };
+        let therm_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(7200),
+            config: &cfg,
+            values: &vals,
+            goal: Goal::Handheld,
+            findings: &thermal_only,
+            session_metrics: Some(&therm_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(5000),
+            favorite: None,
+        })
+        .expect("thermal plan");
+        assert!(
+            therm_plan.advisories.iter().any(|a| a.id == "thermal_drift"),
+            "must emit thermal_drift advisory: {:?}",
+            therm_plan.advisories
+        );
+        assert!(
+            !therm_plan.changes.iter().any(|c| c.key == "draw_scale" || c.key == "upscaler_mode"),
+            "thermal_drift alone must NOT blindly downgrade draw_scale or upscaler_mode: {:?}",
+            therm_plan.changes
+        );
+
+        // 2) Night local lighting draw-call spike -> proposes lighting_quality -> low cleanly!
+        let night_finding = [Finding {
+            id: "night_draw_spike".into(),
+            severity: Severity::Warn,
+            confidence: 0.91,
+            title_en: "Heavy Local Lighting / Night Draw Spike (5400 draws/frame)".into(),
+            title_ar: "طفرة إضاءة ليلية مرتفعة (5400 draw/frame)".into(),
+            detail_en: "Turn on Night Stutter Relief.".into(),
+            detail_ar: "فعّل تخفيف تقطيع الليل.".into(),
+            evidence: vec![],
+            related_settings: vec!["lighting_quality".into()],
+            mod_name: None,
+            session_id: Some("s-night".into()),
+        }];
+        let night_plan = generate_plan(&EngineInput {
+            hw: &hw,
+            system_ram_bytes: Some(16 << 30),
+            observed_budget_mb: 10247,
+            observed_vram_peak_mb: Some(7200),
+            config: &cfg,
+            values: &vals,
+            goal: Goal::Handheld,
+            findings: &night_finding,
+            session_metrics: Some(&therm_metrics),
+            runtime_caps: RuntimeCaps::assumed_for_vendor(hw.vendor_id),
+            recent_audit: &[],
+            recent_sessions: &[],
+            explicit_goal_request: false,
+            current_session_ended_at: Some(5200),
+            favorite: None,
+        })
+        .expect("night plan");
+        assert!(
+            night_plan
+                .changes
+                .iter()
+                .any(|c| c.key == "lighting_quality" && c.to == "low"),
+            "night_draw_spike must propose lighting_quality -> low, got: {:?}",
+            night_plan.changes
         );
     }
 }

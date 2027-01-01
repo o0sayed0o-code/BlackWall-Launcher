@@ -455,6 +455,59 @@ export function setNightLightingRelief(checked: boolean, onSynced?: () => void):
   onSynced?.()
 }
 
+export interface VisionActionbarPill {
+  text: string
+  tooltip: string
+  tone: 'ultra' | 'vision' | 'night' | 'off'
+}
+
+/** Compact live Vision / ULTRA / Night Relief status pill shown beside Play in the actionbar. */
+export function visionActionbarPillState(): VisionActionbarPill {
+  const ar = isArabicUi()
+  const enabled = currentVisionEnabled()
+  const ultraEnabled = currentUltraEnabled()
+  const nightRelief = currentNightLightingRelief()
+  const nightSuffix = nightRelief ? (ar ? ' · 🌙 ليل' : ' · 🌙 Night') : ''
+  if (ultraEnabled) {
+    const p = VISION_ULTRA_PRESETS.find(x => x.id === currentUltraPreset()) ?? VISION_ULTRA_PRESETS[0]
+    const label = ar ? p.nameAr : p.nameEn
+    return {
+      text: `✦✦ ULTRA · ${label}${nightSuffix}`,
+      tooltip: ar
+        ? `Black Wall Vision ULTRA مفعّل (${label}) — اضغط لفتح إعدادات Vision`
+        : `Black Wall Vision ULTRA active (${label}) — click to open Vision settings`,
+      tone: 'ultra',
+    }
+  }
+  if (enabled) {
+    const p = VISION_PRESETS.find(x => x.id === currentVisionPreset()) ?? VISION_PRESETS[0]
+    const label = ar ? p.nameAr : p.nameEn
+    return {
+      text: `✦ Vision · ${label}${nightSuffix}`,
+      tooltip: ar
+        ? `Black Wall Vision مفعّل (${label}) — اضغط لفتح إعدادات Vision`
+        : `Black Wall Vision active (${label}) — click to open Vision settings`,
+      tone: 'vision',
+    }
+  }
+  if (nightRelief) {
+    return {
+      text: ar ? '🌙 تخفيف الليل' : '🌙 Night Relief',
+      tooltip: ar
+        ? 'تخفيف تقطيع الليل (lighting_quality = low) مفعّل — اضغط لفتح بطاقة Black Wall Vision'
+        : 'Night Stutter Relief (lighting_quality = low) active — click to open Black Wall Vision',
+      tone: 'night',
+    }
+  }
+  return {
+    text: ar ? '✦ Vision: متوقف' : '✦ Vision: OFF',
+    tooltip: ar
+      ? 'Black Wall Vision متوقف — اضغط لفتح وتفعيل Vision أو ULTRA'
+      : 'Black Wall Vision is off — click to open & enable Vision or ULTRA',
+    tone: 'off',
+  }
+}
+
 export function setVisionSlider(key: VisionSettingKey, rawNumber: number, onSynced?: () => void): void {
   const meta = CUSTOM_SLIDERS.find(s => s.key === key)
   if (key === 'vision_split_pos') {

@@ -573,6 +573,7 @@ pub(crate) struct Facts {
     pub(crate) ram_gb: f64,
 }
 
+#[cfg(test)]
 pub(crate) fn check_preset(facts: &Facts, console: &str, texture: &str) -> Option<Check> {
     check_preset_effective(facts, facts.vram_gb, console, texture, None)
 }

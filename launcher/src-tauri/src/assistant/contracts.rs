@@ -128,6 +128,7 @@ pub const TUNABLE_SETTINGS_KEYS: &[&str] = &[
     "motion_blur",
     "depth_of_field",
     "perf_alerts",
+    "lighting_quality",
 ];
 
 /// Returns true if a key is strictly forbidden for automated modification.
@@ -224,6 +225,7 @@ impl EffectVector {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn is_valid(&self) -> bool {
         [self.fps, self.vram, self.cpu, self.quality, self.latency]
             .into_iter()
